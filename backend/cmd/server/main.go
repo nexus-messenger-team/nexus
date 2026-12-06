@@ -20,7 +20,7 @@ import (
 var version = "dev"
 
 // Запуск сервиса
-func run(ctx context.Context) error {
+func run(ctx context.Context, listen func(context.Context, string, string) (net.Listener, error)) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -80,7 +80,7 @@ func run(ctx context.Context) error {
 		Handler:           router,
 	}
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", server.Addr)
+	listener, err := listen(ctx, "tcp", server.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
@@ -90,7 +90,7 @@ func run(ctx context.Context) error {
 func main() {
 	ctx := context.Background()
 
-	if err := run(ctx); err != nil {
+	if err := run(ctx, (&net.ListenConfig{}).Listen); err != nil {
 		slog.Error("service failed", "err", err)
 		os.Exit(1)
 	}

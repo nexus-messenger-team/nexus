@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/iliaatmazhitov/nexus/internal/httpx"
@@ -21,7 +21,8 @@ type Check struct {
 	Run  func(context.Context) error
 }
 type Health struct {
-	ready        atomic.Bool
+	mu           sync.RWMutex
+	ready        bool
 	checkTimeout time.Duration
 	checks       []Check
 }
@@ -56,7 +57,9 @@ func New(checkTimeout time.Duration, checks ...Check) (*Health, error) {
 }
 
 func (h *Health) SetReady(ready bool) {
-	h.ready.Store(ready)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ready = ready
 }
 
 func (h *Health) Live(w http.ResponseWriter, r *http.Request) {
@@ -66,9 +69,11 @@ func (h *Health) Live(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Health) Ready(w http.ResponseWriter, r *http.Request) {
-	if !h.ready.Load() {
-		httpx.SetRequestError(r.Context(), "not_ready", nil)
-		httpx.WriteError(r.Context(), w, http.StatusServiceUnavailable, "not_ready", "service is starting or shutting down")
+	h.mu.RLock()
+	ready := h.ready
+	h.mu.RUnlock()
+	if !ready {
+		writeNotReady(w, r)
 		return
 	}
 
@@ -89,11 +94,13 @@ func (h *Health) Ready(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !h.ready.Load() {
-		httpx.SetRequestError(r.Context(), "not_ready", nil)
-		httpx.WriteError(r.Context(), w, http.StatusServiceUnavailable, "not_ready", "service is starting or shutting down")
+	h.mu.RLock()
+	if !h.ready {
+		h.mu.RUnlock()
+		writeNotReady(w, r)
 		return
 	}
+	defer h.mu.RUnlock()
 
 	if checkErr == nil {
 		checkErr = ctx.Err()
@@ -108,4 +115,9 @@ func (h *Health) Ready(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(r.Context(), w, http.StatusOK, statusResponse{
 		Status: "ready",
 	})
+}
+
+func writeNotReady(w http.ResponseWriter, r *http.Request) {
+	httpx.SetRequestError(r.Context(), "not_ready", nil)
+	httpx.WriteError(r.Context(), w, http.StatusServiceUnavailable, "not_ready", "service is starting or shutting down")
 }
