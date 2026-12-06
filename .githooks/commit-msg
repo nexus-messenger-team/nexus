@@ -1,36 +1,42 @@
 #!/usr/bin/env bash
 # Проверка формата коммитов Nexus.
-#
-# Номер задачи берётся из имени ветки и дописывается в конец заголовка:
-#   ветка 4-probes или feat/4-probes  ->  feat(health): add probes (#4)
-#   (старый формат тоже понимается: feat/B-1-...  ->  (B-1))
+# Обычные ветки: номер задачи берётся из имени и дописывается в заголовок.
+# NOTASK_<описание>: номер задачи не требуется и не извлекается из ветки.
+# Тип, строчная буква в начале описания и длина до 80 символов проверяются всегда.
+
 msg_file="$1"
 header=$(head -n1 "$msg_file")
 
-# merge, revert и автосквош-коммиты не проверяем
+# Сохраняем существующие исключения для служебных сообщений Git.
 [[ "$header" =~ ^(Merge|Revert|fixup!|squash!) ]] && exit 0
 
 branch=$(git symbolic-ref --short HEAD 2>/dev/null || git rev-parse --abbrev-ref HEAD)
+subject_re='^(feat|fix|refactor|test|chore|docs|ci|perf)(\([a-z0-9-]+\))?!?: [^A-Z].*'
 
-# 1) номер задачи GitHub: число в начале имени ветки или сразу после префикса "что-то/"
-task=$(grep -oE '(^|/)[0-9]+(-|$)' <<<"$branch" | head -n1 | grep -oE '[0-9]+')
-[[ -n "$task" ]] && task="#$task"
-# 2) старый формат B-1 / F-2
-[[ -z "$task" ]] && task=$(grep -oE '[BF]-[0-9]+' <<<"$branch" | head -n1)
+if [[ "$branch" =~ ^NOTASK_.+$ ]]; then
+  pattern="${subject_re}$"
+  example='chore(git): allow branches without an issue'
+else
+  # GitHub issue в начале ветки или сразу после префикса.
+  task=$(grep -oE '(^|/)[0-9]+(-|$)' <<<"$branch" | head -n1 | grep -oE '[0-9]+')
+  [[ -n "$task" ]] && task="#$task"
+  # Поддержка старого формата B-1 / F-2.
+  [[ -z "$task" ]] && task=$(grep -oE '[BF]-[0-9]+' <<<"$branch" | head -n1)
 
-key_re='\((#[0-9]+|[BF]-[0-9]+)\)$'
+  key_re='\((#[0-9]+|[BF]-[0-9]+)\)$'
+  if [[ ! "$header" =~ $key_re && -n "$task" ]]; then
+    header="$header ($task)"
+    { echo "$header"; tail -n +2 "$msg_file"; } > "$msg_file.tmp" && mv "$msg_file.tmp" "$msg_file"
+  fi
 
-# если номера в заголовке нет — дописываем из ветки
-if [[ ! "$header" =~ $key_re && -n "$task" ]]; then
-  header="$header ($task)"
-  { echo "$header"; tail -n +2 "$msg_file"; } > "$msg_file.tmp" && mv "$msg_file.tmp" "$msg_file"
+  pattern="${subject_re} ${key_re}"
+  example='feat(health): add liveness probe (#4)'
 fi
 
-pattern='^(feat|fix|refactor|test|chore|docs|ci|perf)(\([a-z0-9-]+\))?!?: [^A-Z].* \((#[0-9]+|[BF]-[0-9]+)\)$'
 if [[ ! "$header" =~ $pattern ]]; then
   echo "✖ Неверный заголовок коммита: $header"
-  echo "  Нужно так: feat(health): add liveness probe (#4)"
-  echo "  Номер берётся из ветки: 4-probes или feat/4-probes"
+  echo "  Нужно так: $example"
+  echo "  Для работы без issue используй ветку NOTASK_<описание>"
   exit 1
 fi
 
