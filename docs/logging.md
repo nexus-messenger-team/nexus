@@ -7,14 +7,11 @@
 
 ## Формат и уровень
 
-| `APP_ENV` | Формат |
-| --- | --- |
-| Не задан или равен `dev` | Текстовый, `slog.TextHandler` |
-| Любое другое значение | JSON, `slog.JSONHandler` |
-
-Одна JSON-запись занимает одну строку. По умолчанию выводятся записи начиная
-с уровня `Info`. Для вывода `Debug` логгеру задают
-`HandlerOptions.Level = slog.LevelDebug`.
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `APP_ENV` | `dev` | Метка окружения в поле `env`. |
+| `LOG_FORMAT` | `json` | `json` выводит по одному JSON-объекту на строку, `text` выводит текстовые записи с полями `ключ=значение`. |
+| `LOG_LEVEL` | `INFO` | Минимальный уровень записи. Допустимые значения — `DEBUG`, `INFO`, `WARN` и `ERROR`. При `DEBUG` выводятся все четыре уровня, при `INFO` — `INFO`, `WARN` и `ERROR`, при `WARN` — `WARN` и `ERROR`, при `ERROR` — только ошибки. |
 
 ## Общие поля
 
@@ -35,10 +32,13 @@
 commit=$(git rev-parse --short HEAD)
 cd backend
 go build -ldflags "-X main.version=$commit" -o bin/nexus ./cmd/server
-APP_ENV=prod ./bin/nexus
+APP_ENV=dev LOG_FORMAT=json LOG_LEVEL=INFO \
+  DATABASE_URL='postgresql://nexus:YOUR_LOCAL_PASSWORD@127.0.0.1:5432/nexus?sslmode=disable' \
+  ./bin/nexus
 ```
 
-Переданное значение появится в поле `version`, в том числе в записи `server started`.
+Подставьте локальный пароль и порт PostgreSQL из настроек своего окружения.
+Git-коммит появится в поле `version`, в том числе в записи `server started`.
 
 ## HTTP-запросы
 

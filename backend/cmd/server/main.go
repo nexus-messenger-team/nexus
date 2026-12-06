@@ -14,12 +14,8 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/iliaatmazhitov/nexus/internal/api"
+	"github.com/iliaatmazhitov/nexus/internal/config"
 	"github.com/iliaatmazhitov/nexus/internal/health"
-)
-
-const (
-	drainTimeout = 0 * time.Second
-	stopTimeout  = 10 * time.Second
 )
 
 var version = "dev"
@@ -29,16 +25,25 @@ func run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	env := os.Getenv("APP_ENV")
-	if env == "" {
-		env = "dev"
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
 	}
 
+	env := cfg.AppEnv
+
 	var handler slog.Handler
-	if env == "dev" {
-		handler = slog.NewTextHandler(os.Stdout, nil)
+	var level slog.Level
+
+	err = level.UnmarshalText([]byte(cfg.LogLevel))
+	if err != nil {
+		return fmt.Errorf("parse LOG_LEVEL: %w", err)
+	}
+
+	if cfg.LogFormat == "text" {
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	} else {
-		handler = slog.NewJSONHandler(os.Stdout, nil)
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	}
 
 	logger := slog.New(handler).With("service", "nexus", "env", env, "version", version)
@@ -82,9 +87,9 @@ func run(ctx context.Context) error {
 	g.Go(func() error {
 		<-gctx.Done()
 		h.SetReady(false)
-		logger.Info("not ready, draining", "drain", drainTimeout)
-		time.Sleep(drainTimeout)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+		logger.Info("not ready, draining", "drain", cfg.ShutdownDrain)
+		time.Sleep(cfg.ShutdownDrain)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
 		logger.Info("shutting down")
 		err := server.Shutdown(shutdownCtx)
