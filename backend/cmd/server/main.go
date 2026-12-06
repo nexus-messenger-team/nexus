@@ -2,26 +2,25 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/iliaatmazhitov/nexus/internal/api"
 	"github.com/iliaatmazhitov/nexus/internal/config"
 	"github.com/iliaatmazhitov/nexus/internal/health"
+	"github.com/iliaatmazhitov/nexus/internal/platform/postgres"
 )
 
 var version = "dev"
 
 // Запуск сервиса
-func run(ctx context.Context) error {
+func run(ctx context.Context, listen func(context.Context, string, string) (net.Listener, error)) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -49,7 +48,19 @@ func run(ctx context.Context) error {
 	logger := slog.New(handler).With("service", "nexus", "env", env, "version", version)
 	slog.SetDefault(logger)
 
-	h := health.New()
+	pool, err := postgres.NewPool(ctx, cfg.DatabaseURL, 5*time.Second)
+	if err != nil {
+		return fmt.Errorf("connect postgres: %w", err)
+	}
+	defer pool.Close()
+
+	h, err := health.New(time.Second, health.Check{
+		Name: "postgres",
+		Run:  pool.Ping,
+	})
+	if err != nil {
+		return fmt.Errorf("create health checks: %w", err)
+	}
 	router, err := api.NewRouter(api.Dependencies{Health: h, Logger: logger})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
@@ -69,48 +80,17 @@ func run(ctx context.Context) error {
 		Handler:           router,
 	}
 
-	g, gctx := errgroup.WithContext(ctx)
-
-	// Задача: сервер
-	g.Go(func() error {
-		h.SetReady(true)
-		logger.Info("server started", "addr", server.Addr)
-		err := server.ListenAndServe()
-		if !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("listen: %w", err)
-		}
-
-		return nil
-	})
-
-	// Задача: остановка
-	g.Go(func() error {
-		<-gctx.Done()
-		h.SetReady(false)
-		logger.Info("not ready, draining", "drain", cfg.ShutdownDrain)
-		time.Sleep(cfg.ShutdownDrain)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-		logger.Info("shutting down")
-		err := server.Shutdown(shutdownCtx)
-		if err != nil {
-			return fmt.Errorf("shutdown: %w", err)
-		}
-		return nil
-	})
-
-	if err := g.Wait(); err != nil {
-		return err
+	listener, err := listen(ctx, "tcp", server.Addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
 	}
-
-	logger.Info("stopped")
-	return nil
+	return serveHTTP(ctx, server, listener, h, logger, cfg.ShutdownDrain, cfg.ShutdownTimeout)
 }
 
 func main() {
 	ctx := context.Background()
 
-	if err := run(ctx); err != nil {
+	if err := run(ctx, (&net.ListenConfig{}).Listen); err != nil {
 		slog.Error("service failed", "err", err)
 		os.Exit(1)
 	}

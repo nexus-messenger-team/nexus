@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/iliaatmazhitov/nexus/internal/api"
-	"github.com/iliaatmazhitov/nexus/internal/health"
 )
 
 func TestNewRouterRequiresHealth(t *testing.T) {
@@ -26,7 +25,7 @@ func TestNewRouterRequiresHealth(t *testing.T) {
 }
 
 func TestNewRouterRequiresLogger(t *testing.T) {
-	handler, err := api.NewRouter(api.Dependencies{Health: health.New(), Logger: nil})
+	handler, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: nil})
 
 	if !errors.Is(err, api.ErrLoggerRequired) {
 		t.Errorf("error: got %v, want %v", err, api.ErrLoggerRequired)
@@ -74,7 +73,7 @@ func TestProbesAreRouted(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := health.New()
+			h := newTestHealth(t)
 			h.SetReady(tc.isReady)
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -133,7 +132,7 @@ func TestProbeAccessLogsAreFilteredAtInfo(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, nil))
-			router, err := api.NewRouter(api.Dependencies{Health: health.New(), Logger: logger})
+			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger})
 			if err != nil {
 				t.Fatal(err)
 			}
