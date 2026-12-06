@@ -57,6 +57,18 @@ func TestDBUrlIntegriy(t *testing.T) {
 			expectedError:   false,
 		},
 		{
+			name:          "accepts DEBUG log level",
+			databaseURL:   "notEmptyURL",
+			logLevel:      "DEBUG",
+			expectedError: false,
+		},
+		{
+			name:          "accepts ERROR log level",
+			databaseURL:   "notEmptyURL",
+			logLevel:      "ERROR",
+			expectedError: false,
+		},
+		{
 			name:          "uncorrect settings for optional settings",
 			databaseURL:   "notEmptyURL",
 			logFormat:     "cup",
