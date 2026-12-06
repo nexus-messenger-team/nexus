@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -76,6 +77,10 @@ func TestPostgresReadinessRecoveryAndPoolShutdown(t *testing.T) {
 	waitForReadiness(t, readinessURL, http.StatusOK, "")
 	postgresDocker(t, "stop", container)
 	waitForReadiness(t, readinessURL, http.StatusServiceUnavailable, "dependency_unavailable")
+
+	livenessURL := "http://" + listener.Addr().String() + "/livez"
+	assertHTTPStatus(t, livenessURL, http.StatusOK)
+
 	postgresDocker(t, "start", container)
 	waitForReadiness(t, readinessURL, http.StatusOK, "")
 
@@ -120,12 +125,23 @@ func TestPostgresReadinessRecoveryAndPoolShutdown(t *testing.T) {
 
 func postgresDocker(t *testing.T, args ...string) string {
 	t.Helper()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+
+	cmd := exec.CommandContext(ctx, "docker", args...)
+
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+
+	output, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("docker %s: %v\n%s", args[0], err, output)
+		t.Fatalf(
+			"docker %s: %v\nstdout:\n%s\nstderr:\n%s",
+			args[0], err, output, stderr.String(),
+		)
 	}
+
 	return strings.TrimSpace(string(output))
 }
 
