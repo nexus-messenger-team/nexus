@@ -90,4 +90,4 @@ docker compose -f deploy/docker-compose.yml down --volumes
 
 По умолчанию проверяется `http://localhost:8080`. Другой адрес можно передать аргументом (`sh scripts/smoke-health.sh http://localhost:9090`) или через переменную `BASE_URL` (`make smoke-health BASE_URL=http://localhost:9090`). Аргумент имеет приоритет.
 
-Для `/livez` и `/readyz` ожидаются HTTP 200 и JSON с полем `"status": "ok"`. Если обе проверки прошли, код выхода — 0. При ошибке скрипт укажет ручку и причину и завершится с ненулевым кодом.
+Оба запроса должны вернуть HTTP 200. Для `/livez` ожидается `{"status":"ok"}`, для `/readyz` — `{"status":"ready"}`. Если обе проверки прошли, код выхода — 0. При ошибке скрипт укажет ручку и причину и завершится с ненулевым кодом.

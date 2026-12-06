@@ -20,6 +20,11 @@ trap 'rm -f "$body"' EXIT
 trap 'exit 1' HUP INT TERM
 
 for endpoint in /livez /readyz; do
+    case "$endpoint" in
+        /livez) expected=ok ;;
+        /readyz) expected=ready ;;
+    esac
+
     if ! code=$(curl -q --silent --globoff --connect-timeout 2 --max-time 5 \
         --output "$body" --write-out '%{http_code}' \
         --url "${base_url%/}${endpoint}"); then
@@ -32,9 +37,9 @@ for endpoint in /livez /readyz; do
         exit 1
     fi
 
-    if ! jq -es 'length == 1 and (.[0] | type == "object" and .status == "ok")' \
+    if ! jq -es --arg expected "$expected" 'length == 1 and (.[0] | type == "object" and .status == $expected)' \
         "$body" >/dev/null 2>&1; then
-        echo "$endpoint: expected a single JSON object with status=ok" >&2
+        echo "$endpoint: expected a single JSON object with status=$expected" >&2
         exit 1
     fi
 
