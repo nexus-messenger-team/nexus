@@ -275,6 +275,58 @@ func TestReadyDrainDuringCheck(t *testing.T) {
 	}
 }
 
+func TestReadyDrainWhileWritingBody(t *testing.T) {
+	h := newTestHealth(t, time.Second)
+	h.SetReady(true)
+
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	defer close(release)
+	rec := httptest.NewRecorder()
+	w := &blockingBodyWriter{ResponseWriter: rec, started: started, release: release}
+	go func() {
+		defer close(done)
+		h.Ready(w, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("response body write did not start")
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("committed status: got %d, want 200", rec.Code)
+	}
+
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		h.SetReady(false)
+	}()
+	select {
+	case <-drained:
+	case <-time.After(2 * time.Second):
+		t.Fatal("response body write blocked drain")
+	}
+	assertReady(t, requestReady(h, context.Background()), "not_ready")
+	select {
+	case <-done:
+		t.Fatal("response finished before the body writer was released")
+	default:
+	}
+}
+
+type blockingBodyWriter struct {
+	http.ResponseWriter
+	started chan<- struct{}
+	release <-chan struct{}
+}
+
+func (w *blockingBodyWriter) Write(body []byte) (int, error) {
+	close(w.started)
+	<-w.release
+	return w.ResponseWriter.Write(body)
+}
+
 func TestReadyUsesSharedDeadline(t *testing.T) {
 	var deadlines []time.Time
 

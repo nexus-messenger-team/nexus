@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -94,27 +95,32 @@ func (h *Health) Ready(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if checkErr == nil {
+		checkErr = ctx.Err()
+	}
+
 	h.mu.RLock()
 	if !h.ready {
 		h.mu.RUnlock()
 		writeNotReady(w, r)
 		return
 	}
-	defer h.mu.RUnlock()
-
-	if checkErr == nil {
-		checkErr = ctx.Err()
-	}
 
 	if checkErr != nil {
+		h.mu.RUnlock()
 		httpx.SetRequestError(r.Context(), "dependency_unavailable", nil)
 		httpx.WriteError(r.Context(), w, http.StatusServiceUnavailable, "dependency_unavailable", "service dependency is unavailable")
 		return
 	}
 
-	httpx.WriteJSON(r.Context(), w, http.StatusOK, statusResponse{
-		Status: "ready",
-	})
+	func() {
+		defer h.mu.RUnlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+	}()
+	if _, err := w.Write([]byte(`{"status":"ready"}`)); err != nil {
+		slog.Debug("write response", "err", err)
+	}
 }
 
 func writeNotReady(w http.ResponseWriter, r *http.Request) {
