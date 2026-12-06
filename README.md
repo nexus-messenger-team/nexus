@@ -41,7 +41,18 @@ docker compose -f deploy/docker-compose.yml ps
 
 Бэкенд запускается отдельно. Образец переменной `DATABASE_URL` находится в `backend/.env.example`. Для локальной настройки скопируйте шаблон в `backend/.env`, подставьте пароль из `deploy/.env` и тот же порт PostgreSQL.
 
-Запустите из корня репозитория в PowerShell:
+Приложение читает переменные окружения, а не файл `.env` автоматически. Перед `make run` загрузите их в текущий терминал.
+
+На macOS/Linux из корня репозитория:
+
+```sh
+set -a
+. ./backend/.env
+set +a
+make run
+```
+
+В PowerShell:
 
 ```powershell
 $dbLine = Get-Content -LiteralPath .\backend\.env |

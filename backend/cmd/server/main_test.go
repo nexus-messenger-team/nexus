@@ -168,24 +168,21 @@ func TestServeHTTPTimeoutCancelsActiveRequests(t *testing.T) {
 }
 
 type failingListener struct {
-	net.Listener
 	err error
 }
 
 func (l failingListener) Accept() (net.Conn, error) { return nil, l.err }
+func (l failingListener) Close() error              { return nil }
+func (l failingListener) Addr() net.Addr            { return &net.TCPAddr{} }
 
 func TestServeHTTPListenerFailureSkipsDrain(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	h := testHealth(t)
 	want := errors.New("accept failed")
 	done := make(chan struct{})
 
 	var got error
 	go func() {
-		got = serveHTTP(context.Background(), &http.Server{ReadHeaderTimeout: time.Second}, failingListener{listener, want}, h, slog.New(slog.DiscardHandler), time.Minute, time.Second)
+		got = serveHTTP(context.Background(), &http.Server{ReadHeaderTimeout: time.Second}, failingListener{want}, h, slog.New(slog.DiscardHandler), time.Minute, time.Second)
 		close(done)
 	}()
 
@@ -197,5 +194,30 @@ func TestServeHTTPListenerFailureSkipsDrain(t *testing.T) {
 	h.Ready(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Error("failed server is still ready")
+	}
+}
+
+func TestServeHTTPClosedServerSkipsDrain(t *testing.T) {
+	server := &http.Server{ReadHeaderTimeout: time.Second}
+	if err := server.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	h := testHealth(t)
+	done := make(chan struct{})
+	var got error
+	go func() {
+		got = serveHTTP(context.Background(), server, failingListener{errors.New("unexpected accept")}, h, slog.New(slog.DiscardHandler), time.Minute, time.Second)
+		close(done)
+	}()
+
+	await(t, done)
+	if got != nil {
+		t.Fatalf("closed server: %v", got)
+	}
+	rec := httptest.NewRecorder()
+	h.Ready(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Error("closed server is still ready")
 	}
 }

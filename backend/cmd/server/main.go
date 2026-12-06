@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -81,59 +80,11 @@ func run(ctx context.Context) error {
 		Handler:           router,
 	}
 
-	// Сначала занимаем порт: ошибка bind не должна объявлять сервис готовым
-	// или запускать ожидание drain.
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", server.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
 	return serveHTTP(ctx, server, listener, h, logger, cfg.ShutdownDrain, cfg.ShutdownTimeout)
-}
-
-// serveHTTP владеет listener. Пул закрывается вызывающим run после остановки HTTP.
-func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener, h *health.Health, logger *slog.Logger, drain, timeout time.Duration) error {
-	defer listener.Close()
-	defer h.SetReady(false)
-	// Shutdown по таймауту оставляет активные соединения открытыми.
-	// Close отменяет контексты запросов, позволяя им освободить соединения БД.
-	defer server.Close()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	h.SetReady(true)
-	logger.Info("server started", "addr", listener.Addr().String())
-	served := make(chan error, 1)
-
-	go func() {
-		served <- server.Serve(listener)
-	}()
-
-	select {
-	case err := <-served:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve: %w", err)
-		}
-		return nil
-	case <-ctx.Done():
-	}
-
-	h.SetReady(false)
-	logger.Info("not ready, draining", "drain", drain)
-	time.Sleep(drain)
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	logger.Info("shutting down")
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
-	}
-
-	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("serve: %w", err)
-	}
-	logger.Info("stopped")
-	return nil
 }
 
 func main() {
