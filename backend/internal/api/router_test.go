@@ -7,10 +7,22 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/iliaatmazhitov/nexus/internal/api"
 	"github.com/iliaatmazhitov/nexus/internal/health"
 )
+
+func newTestHealth(t *testing.T) *health.Health {
+	t.Helper()
+
+	h, err := health.New(time.Second)
+	if err != nil {
+		t.Fatalf("health.New: %v", err)
+	}
+
+	return h
+}
 
 type errorBody struct {
 	Code string `json:"code"`
@@ -23,7 +35,7 @@ type errorResponse struct {
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 
-	r, err := api.NewRouter(api.Dependencies{Health: health.New(), Logger: slog.New(slog.DiscardHandler)})
+	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -168,7 +180,7 @@ func TestRouterErrorAccessLog(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			router, err := api.NewRouter(api.Dependencies{Health: health.New(), Logger: logger})
+			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger})
 			if err != nil {
 				t.Fatal(err)
 			}

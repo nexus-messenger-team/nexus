@@ -5,17 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"golang.org/x/sync/errgroup"
-
 	"github.com/iliaatmazhitov/nexus/internal/api"
 	"github.com/iliaatmazhitov/nexus/internal/config"
 	"github.com/iliaatmazhitov/nexus/internal/health"
+	"github.com/iliaatmazhitov/nexus/internal/platform/postgres"
 )
 
 var version = "dev"
@@ -49,7 +49,19 @@ func run(ctx context.Context) error {
 	logger := slog.New(handler).With("service", "nexus", "env", env, "version", version)
 	slog.SetDefault(logger)
 
-	h := health.New()
+	pool, err := postgres.NewPool(ctx, cfg.DatabaseURL, 5*time.Second)
+	if err != nil {
+		return fmt.Errorf("connect postgres: %w", err)
+	}
+	defer pool.Close()
+
+	h, err := health.New(time.Second, health.Check{
+		Name: "postgres",
+		Run:  pool.Ping,
+	})
+	if err != nil {
+		return fmt.Errorf("create health checks: %w", err)
+	}
 	router, err := api.NewRouter(api.Dependencies{Health: h, Logger: logger})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
@@ -69,40 +81,57 @@ func run(ctx context.Context) error {
 		Handler:           router,
 	}
 
-	g, gctx := errgroup.WithContext(ctx)
+	// Сначала занимаем порт: ошибка bind не должна объявлять сервис готовым
+	// или запускать ожидание drain.
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", server.Addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	return serveHTTP(ctx, server, listener, h, logger, cfg.ShutdownDrain, cfg.ShutdownTimeout)
+}
 
-	// Задача: сервер
-	g.Go(func() error {
-		h.SetReady(true)
-		logger.Info("server started", "addr", server.Addr)
-		err := server.ListenAndServe()
-		if !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("listen: %w", err)
-		}
-
-		return nil
-	})
-
-	// Задача: остановка
-	g.Go(func() error {
-		<-gctx.Done()
-		h.SetReady(false)
-		logger.Info("not ready, draining", "drain", cfg.ShutdownDrain)
-		time.Sleep(cfg.ShutdownDrain)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-		logger.Info("shutting down")
-		err := server.Shutdown(shutdownCtx)
-		if err != nil {
-			return fmt.Errorf("shutdown: %w", err)
-		}
-		return nil
-	})
-
-	if err := g.Wait(); err != nil {
+// serveHTTP владеет listener. Пул закрывается вызывающим run после остановки HTTP.
+func serveHTTP(ctx context.Context, server *http.Server, listener net.Listener, h *health.Health, logger *slog.Logger, drain, timeout time.Duration) error {
+	defer listener.Close()
+	defer h.SetReady(false)
+	// Shutdown по таймауту оставляет активные соединения открытыми.
+	// Close отменяет контексты запросов, позволяя им освободить соединения БД.
+	defer server.Close()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 
+	h.SetReady(true)
+	logger.Info("server started", "addr", listener.Addr().String())
+	served := make(chan error, 1)
+
+	go func() {
+		served <- server.Serve(listener)
+	}()
+
+	select {
+	case err := <-served:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+	}
+
+	h.SetReady(false)
+	logger.Info("not ready, draining", "drain", drain)
+	time.Sleep(drain)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	logger.Info("shutting down")
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+
+	if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("serve: %w", err)
+	}
 	logger.Info("stopped")
 	return nil
 }

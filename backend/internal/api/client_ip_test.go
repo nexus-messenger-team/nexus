@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/iliaatmazhitov/nexus/internal/api"
-	"github.com/iliaatmazhitov/nexus/internal/health"
 )
 
 // IP клиента берётся из TCP-соединения (RemoteAddr), а не из заголовков,
@@ -19,7 +18,7 @@ func TestClientIPIgnoresSpoofedHeaders(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	r, err := api.NewRouter(api.Dependencies{Health: health.New(), Logger: logger})
+	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
