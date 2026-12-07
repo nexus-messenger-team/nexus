@@ -25,6 +25,7 @@ func NewPool(ctx context.Context, databaseURL string, connectTimeout time.Durati
 		return nil, ErrCreatePool
 	}
 
+	// Считаем, что без первоначального подключения к БД запуск будет считаться неуспешным.
 	err = pool.Ping(ctx)
 	if err != nil {
 		pool.Close()

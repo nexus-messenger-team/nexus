@@ -5,6 +5,7 @@ import "context"
 type requestLog struct {
 	ErrorCode string
 	Error     error
+	isPanic   bool
 }
 
 type requestLogKey struct{}
