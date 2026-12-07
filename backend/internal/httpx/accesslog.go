@@ -16,7 +16,7 @@ func isProbe(path string) bool {
 
 // AccessLog возвращает middleware, который пишет в logger одну запись на любой HTTP-запрос, после того как он был обработан
 // В запись попадает путь без query, в ней бывают токены и персональные данные
-// Снаружи ставим Recoverer, чтобы запросы, завершившиеся паникой, тоже попадали в лог.
+// AccessLog должен стоять снаружи Recoverer: он создаёт состояние запроса до вызова Recoverer и записывает лог после обработки паники.
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -28,21 +28,24 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 			r = r.WithContext(ctx)
 
 			defer func() {
-				// Если хендлер ничего не записал, клиент получит 200.
 				status := ww.Status()
 				if status == 0 {
 					status = http.StatusOK
 				}
 
-				routeCtx := chi.RouteContext(r.Context())
-				route := routeCtx.RoutePattern()
+				route := "UNMATCHED"
 
-				if route == "" {
-					route = "UNMATCHED"
+				if routeCtx := chi.RouteContext(r.Context()); routeCtx != nil {
+					if pattern := routeCtx.RoutePattern(); pattern != "" {
+						route = pattern
+					}
 				}
 
 				level := slog.LevelInfo
+				// Паника считается ошибкой независимо от уже записанного HTTP статуса
 				switch {
+				case state.isPanic:
+					level = slog.LevelError
 				case isProbe(r.URL.Path):
 					level = slog.LevelDebug
 				case status >= 500:
@@ -60,12 +63,12 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 					slog.Int("bytes", ww.BytesWritten()),
 				}
 
-				if state.ErrorCode != "" {
-					attrs = append(attrs, slog.String("error_code", state.ErrorCode))
+				if (state.isPanic || status >= 500) && state.Error != nil {
+					attrs = append(attrs, slog.String("error", state.Error.Error()))
 				}
 
-				if status >= 500 && state.Error != nil {
-					attrs = append(attrs, slog.String("error", state.Error.Error()))
+				if state.ErrorCode != "" {
+					attrs = append(attrs, slog.String("error_code", state.ErrorCode))
 				}
 
 				logger.LogAttrs(r.Context(), level, "http request", attrs...)

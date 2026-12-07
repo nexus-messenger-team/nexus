@@ -25,6 +25,7 @@ type Dependencies struct {
 
 // Собирает http роутинг приложения
 func NewRouter(d Dependencies) (http.Handler, error) {
+	// TODO: нужно будет вынести эти проверки в отдельную функцию, чтобы тут не было каши
 	if d.Health == nil {
 		return nil, ErrHealthRequired
 	}
