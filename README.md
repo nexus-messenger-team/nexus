@@ -84,6 +84,14 @@ docker compose -f deploy/docker-compose.yml down
 docker compose -f deploy/docker-compose.yml down --volumes
 ```
 
+## Миграции базы данных
+
+Файлы миграций находятся в `backend/migrations` и называются `NNNNNN_description.sql`. Номер должен быть уникальным и согласованным с владельцами соседних миграций. Каждый файл содержит секции `-- +goose Up` и `-- +goose Down`: первая применяет изменение, вторая отменяет его. Уже применённые миграции не редактируйте — добавляйте новую.
+
+При загруженном `DATABASE_URL` используйте `make migrate-up` и `make migrate-status`. `make migrate-down` отменяет последнюю миграцию; запускайте его только на тестовой базе.
+
+Интеграционный тест требует отдельную пустую БД в `TEST_DATABASE_URL`. Запуск из `backend`: `go test -tags=integration ./cmd/migrate`.
+
 ## Линтер
 Линтер устанавливается самостоятельно благодаря `make tools`
 - установка происходит в директорию: `backend/bin/`
