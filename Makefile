@@ -8,7 +8,7 @@ COMPOSE              ?= docker compose
 COMPOSE_FILE         := deploy/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help up down run test vet build fmt lint check tools
+.PHONY: help up down run migrate-up migrate-down migrate-status test vet build fmt lint check tools
 
 help: ## Показать список целей
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -23,6 +23,15 @@ down: ## Остановить окружение (docker compose down)
 
 run: ## Запустить сервер локально
 	cd $(BACKEND_DIR) && go run ./cmd/server
+
+migrate-up: ## Применить ожидающие миграции из DATABASE_URL
+	cd $(BACKEND_DIR) && go run ./cmd/migrate up
+
+migrate-down: ## Откатить последнюю миграцию из DATABASE_URL
+	cd $(BACKEND_DIR) && go run ./cmd/migrate down
+
+migrate-status: ## Показать статус миграций из DATABASE_URL
+	cd $(BACKEND_DIR) && go run ./cmd/migrate status
 
 test: ## Тесты с race-детектором
 	cd $(BACKEND_DIR) && go test -v -race -count=1 ./...
