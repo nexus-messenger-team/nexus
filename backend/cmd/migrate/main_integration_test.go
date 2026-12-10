@@ -16,9 +16,9 @@ import (
 )
 
 func TestBaselineMigrationUpDown(t *testing.T) {
-	dsn := os.Getenv("TEST_DATABASE_URL")
+	dsn := os.Getenv("TEST_MIGRATIONS_DATABASE_URL")
 	if dsn == "" {
-		t.Fatal("TEST_DATABASE_URL must point to a dedicated empty test database")
+		t.Fatal("TEST_MIGRATIONS_DATABASE_URL must point to a dedicated empty test database")
 	}
 
 	db, err := sql.Open("pgx", dsn)
