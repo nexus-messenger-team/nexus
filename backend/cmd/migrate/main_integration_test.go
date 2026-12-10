@@ -23,19 +23,21 @@ func TestBaselineMigrationUpDown(t *testing.T) {
 
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		t.Fatalf("open test database: %v", err)
+		t.Fatal("open migration test database failed")
 	}
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
-			t.Errorf("close test database: %v", err)
+			t.Error("close migration test database failed")
 		}
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
+
 	if err := db.PingContext(ctx); err != nil {
-		t.Fatalf("connect to test database: %v", err)
+		t.Fatal("connect to migration test database failed")
 	}
+
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatalf("set Goose dialect: %v", err)
 	}
@@ -43,17 +45,25 @@ func TestBaselineMigrationUpDown(t *testing.T) {
 
 	version, err := goose.GetDBVersionContext(ctx, db)
 	if err != nil {
-		t.Fatalf("read initial migration version: %v", err)
+		t.Fatal("read initial migration version failed")
 	}
 	if version != 0 {
-		t.Fatalf("test database must be empty; initial migration version = %d, want 0", version)
+		t.Fatalf(
+			"migration test database must have version 0; got %d",
+			version,
+		)
 	}
 
+	// Выполняется раньше db.Close, даже если проверка завершилась ошибкой.
 	t.Cleanup(func() {
-		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		cleanupCtx, cleanupCancel := context.WithTimeout(
+			context.Background(),
+			10*time.Second,
+		)
 		defer cleanupCancel()
+
 		if err := goose.DownToContext(cleanupCtx, db, ".", 0); err != nil {
-			t.Errorf("roll back test migration: %v", err)
+			t.Error("roll back migration test database failed")
 		}
 	})
 
@@ -71,14 +81,24 @@ func TestBaselineMigrationUpDown(t *testing.T) {
 		t.Fatalf("roll back baseline migration: %v", err)
 	}
 	assertMigrationVersion(t, ctx, db, 0)
+
+	if err := goose.UpToContext(ctx, db, ".", 1); err != nil {
+		t.Fatalf("apply baseline migration after rollback: %v", err)
+	}
+	assertMigrationVersion(t, ctx, db, 1)
 }
 
-func assertMigrationVersion(t *testing.T, ctx context.Context, db *sql.DB, want int64) {
+func assertMigrationVersion(
+	t *testing.T,
+	ctx context.Context,
+	db *sql.DB,
+	want int64,
+) {
 	t.Helper()
 
 	got, err := goose.GetDBVersionContext(ctx, db)
 	if err != nil {
-		t.Fatalf("read migration version: %v", err)
+		t.Fatal("read migration version failed")
 	}
 	if got != want {
 		t.Fatalf("migration version = %d, want %d", got, want)
