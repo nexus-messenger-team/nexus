@@ -73,7 +73,7 @@ func TestChooseUsername(t *testing.T) {
 			firstName: "Li",
 			lastName:  "Smith",
 			want:      "",
-			errWant:   ErrUsernameTaken,
+			errWant:   ErrUsernameCandidatesExhausted,
 		},
 	}
 
