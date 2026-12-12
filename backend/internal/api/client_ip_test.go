@@ -18,7 +18,7 @@ func TestClientIPIgnoresSpoofedHeaders(t *testing.T) {
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
 
-	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger})
+	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger, Registration: unusedRegistration(t)})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}

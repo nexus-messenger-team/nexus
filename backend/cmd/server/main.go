@@ -11,9 +11,14 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/iliaatmazhitov/nexus/internal/api"
 	"github.com/iliaatmazhitov/nexus/internal/config"
 	"github.com/iliaatmazhitov/nexus/internal/health"
+	"github.com/iliaatmazhitov/nexus/internal/identity"
+	postgres2 "github.com/iliaatmazhitov/nexus/internal/identity/postgres"
+	"github.com/iliaatmazhitov/nexus/internal/password"
 	"github.com/iliaatmazhitov/nexus/internal/platform/postgres"
 )
 
@@ -54,6 +59,13 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	}
 	defer pool.Close()
 
+	poolRepository := postgres2.NewPoolRepository(pool)
+	hasher, err := password.NewHasher(bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("create password hasher: %w", err)
+	}
+	regService := identity.NewRegistrationService(poolRepository, hasher)
+
 	h, err := health.New(time.Second, health.Check{
 		Name: "postgres",
 		Run:  pool.Ping,
@@ -61,7 +73,11 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	if err != nil {
 		return fmt.Errorf("create health checks: %w", err)
 	}
-	router, err := api.NewRouter(api.Dependencies{Health: h, Logger: logger})
+	router, err := api.NewRouter(api.Dependencies{
+		Health:       h,
+		Logger:       logger,
+		Registration: regService,
+	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
 	}

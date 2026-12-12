@@ -1,0 +1,203 @@
+//go:build integration
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/iliaatmazhitov/nexus/migrations"
+)
+
+func TestRegistrationWithPostgres(t *testing.T) {
+	container := postgresDocker(t, "run", "--detach",
+		"--publish", "127.0.0.1::5432",
+		"--env", "POSTGRES_PASSWORD=nexus-test", "postgres:16-alpine")
+	t.Cleanup(func() { postgresDocker(t, "rm", "--force", "--volumes", container) })
+	address := postgresDocker(t, "port", container, "5432/tcp")
+	dsn := "postgres://postgres:nexus-test@" + address + "/postgres?sslmode=disable"
+
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal("open test database:", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	waitForPostgresCondition(t, "PostgreSQL to accept connections", db.PingContext)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files)
+	if err != nil {
+		t.Fatal("create migration provider:", err)
+	}
+	migrationCtx, cancelMigration := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelMigration()
+	if _, err := provider.Up(migrationCtx); err != nil {
+		t.Fatal("apply migrations:", err)
+	}
+
+	t.Setenv("DATABASE_URL", dsn)
+	t.Setenv("SHUTDOWN_DRAIN", "0s")
+	t.Setenv("SHUTDOWN_TIMEOUT", "2s")
+	logger := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(logger) })
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = run(ctx, func(context.Context, string, string) (net.Listener, error) {
+			return listener, nil
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		await(t, done)
+		if runErr != nil {
+			t.Errorf("run: %v", runErr)
+		}
+	})
+
+	baseURL := "http://" + listener.Addr().String()
+	waitForReadiness(t, baseURL+"/readyz", http.StatusOK, "")
+	url := baseURL + "/api/v1/register"
+	const plain = " test passphrase "
+	payload := func(lastName, email string) map[string]string {
+		return map[string]string{
+			"first_name": " Марина ", "last_name": lastName, "email": email, "password": plain,
+		}
+	}
+
+	t.Run("persist profile and verify hash", func(t *testing.T) {
+		result := postRegistration(t.Context(), url, payload(" Орлова ", " Marina@EXAMPLE.test "))
+		result.require(t, http.StatusCreated, "")
+		if result.ID == "" || result.FirstName != "Марина" || result.LastName != "Орлова" ||
+			result.Email != "marina@example.test" || result.Username != "m.orlova" {
+			t.Fatal("response does not contain the expected normalized profile")
+		}
+
+		queryCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var id, firstName, lastName, username, hash string
+		err := db.QueryRowContext(queryCtx, `
+			SELECT id::text, first_name, last_name, username, password_hash
+			FROM users WHERE email = $1`, result.Email).Scan(&id, &firstName, &lastName, &username, &hash)
+		if err != nil {
+			t.Fatal("read registered user:", err)
+		}
+		if id != result.ID || firstName != result.FirstName || lastName != result.LastName || username != result.Username {
+			t.Error("stored profile differs from response")
+		}
+		if hash == plain || bcrypt.CompareHashAndPassword([]byte(hash), []byte(plain)) != nil {
+			t.Error("stored hash does not verify the original password")
+		}
+
+		postRegistration(t.Context(), url, payload("Ким", " MARINA@example.test ")).
+			require(t, http.StatusConflict, "email_taken")
+	})
+
+	t.Run("missing required fields", func(t *testing.T) {
+		for _, field := range []string{"first_name", "last_name", "email", "password"} {
+			t.Run(field, func(t *testing.T) {
+				fields := payload("Ким", "missing-field@example.test")
+				delete(fields, field)
+				postRegistration(t.Context(), url, fields).require(t, http.StatusBadRequest, "invalid_request")
+			})
+		}
+	})
+
+	t.Run("concurrent normalized email", func(t *testing.T) {
+		a, b := registerConcurrently(t.Context(), url,
+			payload("Ким", " Shared@EXAMPLE.test "), payload("Петрова", "shared@example.test"))
+		if a.status == http.StatusConflict {
+			a, b = b, a
+		}
+		a.require(t, http.StatusCreated, "")
+		b.require(t, http.StatusConflict, "email_taken")
+	})
+
+	t.Run("concurrent same name", func(t *testing.T) {
+		a, b := registerConcurrently(t.Context(), url,
+			payload("Соколова", "first@example.test"), payload("Соколова", "second@example.test"))
+		a.require(t, http.StatusCreated, "")
+		b.require(t, http.StatusCreated, "")
+		if a.Username == "ma.sokolova" {
+			a, b = b, a
+		}
+		if a.Username != "m.sokolova" || b.Username != "ma.sokolova" || a.ID == "" || b.ID == "" || a.ID == b.ID {
+			t.Error("expected distinct users with successive username candidates")
+		}
+	})
+}
+
+type registrationResult struct {
+	ID, Email, Username string
+	FirstName           string `json:"first_name"`
+	LastName            string `json:"last_name"`
+	Error               struct{ Code string }
+	status              int
+	err                 error
+}
+
+func (r *registrationResult) require(t *testing.T, status int, code string) {
+	t.Helper()
+	if r.err != nil {
+		t.Fatalf("registration request: %v", r.err)
+	}
+	if r.status != status || r.Error.Code != code {
+		t.Fatalf("registration: got HTTP %d (%q), want %d (%q)", r.status, r.Error.Code, status, code)
+	}
+}
+
+func postRegistration(ctx context.Context, url string, fields map[string]string) *registrationResult {
+	payload, err := json.Marshal(fields)
+	if err != nil {
+		return &registrationResult{err: err}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return &registrationResult{err: err}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return &registrationResult{err: err}
+	}
+	defer resp.Body.Close()
+
+	result := registrationResult{status: resp.StatusCode}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		result.err = fmt.Errorf("decode HTTP %d response: %w", resp.StatusCode, err)
+	}
+	return &result
+}
+
+func registerConcurrently(ctx context.Context, url string, a, b map[string]string) (*registrationResult, *registrationResult) {
+	start := make(chan struct{})
+	results := make(chan *registrationResult, 2)
+	for _, fields := range []map[string]string{a, b} {
+		go func() {
+			<-start
+			results <- postRegistration(ctx, url, fields)
+		}()
+	}
+	close(start)
+	return <-results, <-results
+}
