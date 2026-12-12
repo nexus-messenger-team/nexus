@@ -7,4 +7,5 @@ var (
 	ErrEmailTaken                  = errors.New("email is taken")
 	ErrUsernameTaken               = errors.New("username is taken")
 	ErrUsernameCandidatesExhausted = errors.New("all username candidates are taken")
+	ErrInvalidRegistration         = errors.New("invalid registration")
 )
