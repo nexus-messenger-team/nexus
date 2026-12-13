@@ -39,6 +39,7 @@ func handleUserRegistration(service Register) http.HandlerFunc {
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		var req registerRequest
 		dec := json.NewDecoder(r.Body)
+		dec.DisallowUnknownFields()
 
 		if err := dec.Decode(&req); err != nil {
 			httpx.SetRequestError(r.Context(), "invalid_request", err)

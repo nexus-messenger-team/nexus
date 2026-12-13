@@ -54,6 +54,7 @@ func TestRegisterHTTP(t *testing.T) {
 		{name: "oversized body", body: validRegistration + strings.Repeat(" ", 16<<10), want: 400, code: "invalid_request"},
 		{name: "second JSON object", body: validRegistration + "{}", want: 400, code: "invalid_request"},
 		{name: "wrong field type", body: `{"first_name":42}`, want: 400, code: "invalid_request"},
+		{name: "unknown field", body: strings.TrimSuffix(validRegistration, "}") + `,"role":"admin"}`, want: 400, code: "invalid_request"},
 		{name: "missing password", body: missingPassword, err: identity.ErrInvalidRegistration, want: 400, code: "invalid_request", wantCalls: 1},
 		{name: "duplicate email", body: validRegistration, err: identity.ErrEmailTaken, want: 409, code: "email_taken", wantCalls: 1},
 		{name: "exhausted usernames", body: validRegistration, err: identity.ErrUsernameCandidatesExhausted, want: 409, code: "username_taken", wantCalls: 1},
