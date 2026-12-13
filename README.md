@@ -49,7 +49,7 @@ docker compose -f deploy/docker-compose.yml ps
 set -a
 . ./backend/.env
 set +a
-make run
+make migrate-up && make run
 ```
 
 В PowerShell:
@@ -62,10 +62,16 @@ if (-not $dbLine) { throw 'Заполните DATABASE_URL в backend/.env' }
 $env:DATABASE_URL = $dbLine.Substring('DATABASE_URL='.Length)
 
 Push-Location .\backend
-try { go run ./cmd/server } finally { Pop-Location }
+try {
+    go run ./cmd/migrate up
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось применить миграции' }
+    go run ./cmd/server
+} finally { Pop-Location }
 ```
 
 Пользователь и база данных — `nexus`. Подключение бэкенда к Redis на этом этапе не требуется. Оба локальных файла `.env` игнорируются Git.
+
+Для регистрации нужна таблица `users` из миграции `000002_create_users.sql`. Команды выше применяют миграции перед запуском. Формат запроса и правила валидации описаны в [контракте регистрации](docs/api-mvp.md#регистрация).
 
 ### Логи и остановка
 

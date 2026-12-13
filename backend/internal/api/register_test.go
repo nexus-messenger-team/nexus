@@ -38,6 +38,7 @@ func TestRegisterHTTP(t *testing.T) {
 		missingPassword = `{"first_name":" Марина ","last_name":"Орлова","email":" Marina@EXAMPLE.test "}`
 		secretHash      = "private-password-hash"
 		dbError         = "private database failure"
+		safeLogError    = "registration: failed to create user"
 	)
 	tests := []struct {
 		name      string
@@ -110,6 +111,18 @@ func TestRegisterHTTP(t *testing.T) {
 				}
 			}
 
+			var entry map[string]any
+			if err := json.Unmarshal(logs.Bytes(), &entry); err != nil {
+				t.Fatal("decode registration access log:", err)
+			}
+			if cause, exists := entry["error"]; tc.want == http.StatusInternalServerError {
+				if cause != safeLogError || entry["error_code"] != tc.code {
+					t.Errorf("access log: got error %q and code %q, want %q and %q", cause, entry["error_code"], safeLogError, tc.code)
+				}
+			} else if exists {
+				t.Error("access log unexpectedly contains an error cause")
+			}
+
 			if tc.code == "" {
 				var got map[string]string
 				want := map[string]string{
@@ -133,6 +146,9 @@ func TestRegisterHTTP(t *testing.T) {
 			}
 			if body.Error.Code != tc.code || body.Error.Message == "" {
 				t.Errorf("got error code %q, want %q and a nonempty message", body.Error.Code, tc.code)
+			}
+			if tc.want == http.StatusInternalServerError && body.Error.Message != "internal error" {
+				t.Error("HTTP 500 must return the public message without the access-log cause")
 			}
 		})
 	}

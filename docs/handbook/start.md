@@ -20,7 +20,7 @@ docker compose -f deploy/docker-compose.yml ps
 set -a
 . ./backend/.env
 set +a
-make run
+make migrate-up && make run
 ```
 
 Перед запуском сервера дождись состояния `healthy` у PostgreSQL. Файл `backend/.env` не загружается приложением автоматически: команды `set -a` и `.` экспортируют его переменные в текущий терминал. Для PowerShell команды загрузки приведены в корневом README.

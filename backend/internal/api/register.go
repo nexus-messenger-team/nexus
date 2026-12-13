@@ -85,7 +85,12 @@ func handleUserRegistration(service Register) http.HandlerFunc {
 				message = "all username candidates are taken"
 			}
 
-			httpx.SetRequestError(r.Context(), code, nil)
+			var logErr error
+			if status == http.StatusInternalServerError {
+				logErr = errors.New("registration: failed to create user")
+			}
+
+			httpx.SetRequestError(r.Context(), code, logErr)
 			httpx.WriteError(r.Context(), w, status, code, message)
 			return
 		}

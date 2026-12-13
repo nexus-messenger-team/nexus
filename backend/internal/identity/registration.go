@@ -53,7 +53,7 @@ func onlyLetters(value string) bool {
 	return true
 }
 
-// TODO: Здача для Егора, надо продумать как валидировать имя и фамилию.
+// TODO: Задача для Егора, надо продумать как валидировать имя и фамилию.
 func validateParams(p RegisterParams) error {
 	if !onlyLetters(p.FirstName) || !onlyLetters(p.LastName) {
 		return ErrInvalidRegistration

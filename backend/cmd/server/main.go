@@ -60,6 +60,7 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	defer pool.Close()
 
 	poolRepository := postgres2.NewPoolRepository(pool)
+	// TODO: обсудить DefaultCost
 	hasher, err := password.NewHasher(bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("create password hasher: %w", err)
