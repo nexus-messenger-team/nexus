@@ -13,25 +13,31 @@ import (
 )
 
 var (
-	ErrHealthRequired = errors.New("api: Health is required")
-	ErrLoggerRequired = errors.New("api: Logger is required")
+	ErrHealthRequired       = errors.New("api: Health is required")
+	ErrLoggerRequired       = errors.New("api: Logger is required")
+	ErrRegistrationRequired = errors.New("api: Registration is required")
 )
 
 // Dependencies: тут будет все, что нужно роутеру извне
 type Dependencies struct {
-	Health *health.Health
-	Logger *slog.Logger
+	Health       *health.Health
+	Logger       *slog.Logger
+	Registration Register
 }
 
 // Собирает http роутинг приложения
 func NewRouter(d Dependencies) (http.Handler, error) {
-	// TODO: нужно будет вынести эти проверки в отдельную функцию, чтобы тут не было каши
+	// TODO: нужно будет вынести эти проверки в отдельную функцию, чтобы тут не было каши (задача для Егора)
 	if d.Health == nil {
 		return nil, ErrHealthRequired
 	}
 
 	if d.Logger == nil {
 		return nil, ErrLoggerRequired
+	}
+
+	if d.Registration == nil {
+		return nil, ErrRegistrationRequired
 	}
 
 	r := chi.NewRouter()
@@ -45,6 +51,7 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/me", handleMe) // mock
+		r.Post("/register", handleUserRegistration(d.Registration))
 	})
 
 	return r, nil
