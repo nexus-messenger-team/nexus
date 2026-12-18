@@ -77,7 +77,7 @@ func TestProbesAreRouted(t *testing.T) {
 			h.SetReady(tc.isReady)
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			r, err := api.NewRouter(api.Dependencies{Health: h, Logger: logger, Registration: unusedRegistration(t)})
+			r, err := api.NewRouter(api.Dependencies{Health: h, Logger: logger, Registration: unusedRegistration(t), Login: unusedLogin(t), Logout: unusedLogout(t)})
 			if err != nil {
 				t.Fatalf("error: got %v, want %v", err, nil)
 			}
@@ -132,7 +132,7 @@ func TestProbeAccessLogsAreFilteredAtInfo(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, nil))
-			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger, Registration: unusedRegistration(t)})
+			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger, Registration: unusedRegistration(t), Login: unusedLogin(t), Logout: unusedLogout(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
