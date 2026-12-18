@@ -5,9 +5,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -109,6 +111,87 @@ func TestRegistrationWithPostgres(t *testing.T) {
 
 		postRegistration(t.Context(), url, payload("Ким", " MARINA@example.test ")).
 			require(t, http.StatusConflict, "email_taken")
+	})
+
+	t.Run("login logout lifecycle", func(t *testing.T) {
+		postRegistration(t.Context(), url, payload("Иванова", "auth@example.test")).require(t, http.StatusCreated, "")
+		request := func(path string, body map[string]string, token string, want int) []byte {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			var reader io.Reader
+			if body != nil {
+				data, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reader = bytes.NewReader(data)
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/v1/"+path, reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if body != nil {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			data, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != want {
+				t.Fatalf("%s: got status %d, want %d", path, resp.StatusCode, want)
+			}
+			if want == http.StatusNoContent && len(data) != 0 {
+				t.Error("logout returned a body")
+			}
+			return data
+		}
+		wrong := request("login", map[string]string{"email": "auth@example.test", "password": "wrong"}, "", 401)
+		unknown := request("login", map[string]string{"email": "absent@example.test", "password": "wrong"}, "", 401)
+		if !bytes.Equal(wrong, unknown) {
+			t.Error("credential failures differ")
+		}
+		login := func() string {
+			t.Helper()
+			data := request("login", map[string]string{"email": " AUTH@EXAMPLE.TEST ", "password": plain}, "", 200)
+			var issued struct {
+				Token     string    `json:"access_token"`
+				Type      string    `json:"token_type"`
+				ExpiresAt time.Time `json:"expires_at"`
+			}
+			if err := json.Unmarshal(data, &issued); err != nil {
+				t.Fatal(err)
+			}
+			if issued.Token == "" || issued.Type != "Bearer" || time.Until(issued.ExpiresAt) < 23*time.Hour || time.Until(issued.ExpiresAt) > 24*time.Hour {
+				t.Fatal("invalid issued session")
+			}
+			return issued.Token
+		}
+		first, second := login(), login()
+		if first == second {
+			t.Fatal("sessions share token")
+		}
+		request("logout", nil, first, 204)
+		request("logout", nil, first, 401)
+		hash := sha256.Sum256([]byte(second))
+		queryCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		var active bool
+		if err := db.QueryRowContext(queryCtx, "SELECT revoked_at IS NULL FROM sessions WHERE token_hash=$1", hash[:]).Scan(&active); err != nil || !active {
+			t.Fatalf("second session should remain active: %v", err)
+		}
+		if _, err := db.ExecContext(queryCtx, "UPDATE sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1", hash[:]); err != nil {
+			t.Fatal(err)
+		}
+		request("logout", nil, second, 401)
 	})
 
 	t.Run("missing required fields", func(t *testing.T) {

@@ -10,4 +10,5 @@ var (
 	ErrInvalidRegistration         = errors.New("invalid registration")
 	ErrSessionNotFound             = errors.New("session not found or inactive")
 	ErrSessionStorage              = errors.New("session storage operation failed")
+	ErrInvalidCredentials          = errors.New("invalid credentials")
 )
