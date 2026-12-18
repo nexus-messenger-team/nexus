@@ -3,16 +3,9 @@ Nexus - корпоративный мессенджер
 
 [Начать работу в Nexus](docs/handbook/README.md) — первый запуск, устройство проекта, правила ревью, веб-клиент и отчёты команды.
 
-## Требования
-Необходимо установить для работы проекта:
-- `go`: 1.26.8
-- `make`
-- `gcc` для работы `-race`
-- Docker Compose для локального запуска PostgreSQL и Redis.
+## Локальный запуск Nexus в Docker
 
-## Локальный запуск PostgreSQL и Redis
-
-Выполняйте команды из корня репозитория. На Windows сначала запустите Docker Desktop.
+Для сборки и запуска всего приложения нужен Docker с Compose v2. Запустите Docker Desktop или Docker Engine и выполняйте команды из корня репозитория.
 
 ### Настройка при первом запуске
 
@@ -25,21 +18,37 @@ POSTGRES_HOST_PORT=5432
 
 Замените `YOUR_LOCAL_PASSWORD` своим локальным паролем. Случайный пароль можно сгенерировать в PowerShell командой `[guid]::NewGuid().ToString('N')`. Сохраните его в `deploy/.env` и используйте при последующих запусках: PostgreSQL задаёт пароль при первом создании базы. Если порт `5432` занят, укажите `5433`. Для Redis используется порт `6379`. Оба сервиса доступны только через `127.0.0.1`.
 
-### Запуск и проверка
+### Сборка и запуск сайта и API
 
 ```sh
 docker compose -f deploy/docker-compose.yml config --quiet
-docker compose -f deploy/docker-compose.yml up -d
-docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml up -d --build --wait --wait-timeout 120
+docker compose -f deploy/docker-compose.yml ps -a
 ```
 
-Первая команда проверяет конфигурацию. При первом запуске Docker скачает образы. Когда сервисы будут готовы, `ps` покажет `(healthy)` для `postgres` и `redis`. Если видите `starting`, повторите `ps` через несколько секунд.
+После запуска откройте [вход](http://127.0.0.1:4173/login), [регистрацию](http://127.0.0.1:4173/register) или [демонстрацию чатов](http://127.0.0.1:4173/demo). Nginx передаёт запросы к `/api/`, `/livez` и `/readyz` в Go-сервис. [Проверка готовности API](http://127.0.0.1:8081/readyz) доступна и напрямую.
 
-Для запуска также можно использовать `make up`, для остановки — `make down`. Обе команды используют `deploy/docker-compose.yml`.
+Сервис `migrate` применяет миграции перед стартом API и завершается с кодом 0. Для `postgres`, `redis`, `api` и `web` ожидается состояние `healthy`. После изменения кода повторите команду `up` с `--build`. Порты сайта и API можно изменить в `deploy/.env` через `WEB_HOST_PORT` (по умолчанию `4173`) и `API_HOST_PORT` (по умолчанию `8081`).
+
+### Общие логи
+
+```sh
+docker compose -f deploy/docker-compose.yml logs -f --tail=50
+```
+
+Команда показывает последние 50 строк каждого контейнера и новые события с префиксом сервиса. Для просмотра только сайта и API добавьте в конец `web api`. Нажмите Ctrl+C, чтобы выйти из просмотра. Формат и уровень логов API задают `LOG_FORMAT` и `LOG_LEVEL` в `deploy/.env`. [Подробнее о логировании](docs/logging.md).
+
+## Локальный запуск PostgreSQL и Redis
+
+Для разработки с Go-сервером на хосте установите Go 1.26.8, make и C-компилятор для тестов с `-race`. [Настройте `deploy/.env`](#настройка-при-первом-запуске) и запустите только инфраструктуру командой `make up` или напрямую через Compose.
+
+```sh
+docker compose -f deploy/docker-compose.yml up -d --wait postgres redis
+```
 
 ### Подключение бэкенда
 
-Бэкенд запускается отдельно. Образец переменной `DATABASE_URL` находится в `backend/.env.example`. Для локальной настройки скопируйте шаблон в `backend/.env`, подставьте пароль из `deploy/.env` и тот же порт PostgreSQL.
+Go-сервер на хосте слушает порт `8080`. Скопируйте шаблон `backend/.env.example` в `backend/.env` и подставьте в `DATABASE_URL` пароль и порт PostgreSQL из `deploy/.env`.
 
 Приложение читает переменные окружения, а не файл `.env` автоматически. Перед `make run` загрузите их в текущий терминал.
 
@@ -73,14 +82,13 @@ try {
 
 Для регистрации нужна таблица `users` из миграции `000002_create_users.sql`. Команды выше применяют миграции перед запуском. Формат запроса и правила валидации описаны в [контракте регистрации](docs/api-mvp.md#регистрация).
 
-### Логи и остановка
+## Остановка локального окружения
 
 ```sh
-docker compose -f deploy/docker-compose.yml logs --tail=50 postgres redis
 docker compose -f deploy/docker-compose.yml down
 ```
 
-Обычный `down` удаляет контейнеры, но сохраняет именованные тома. После следующего `up -d` данные PostgreSQL снова доступны.
+Команда `down` или `make down` останавливает и удаляет контейнеры проекта. Данные PostgreSQL и Redis сохраняются в именованных томах и доступны при следующем запуске.
 
 ### Полное удаление локальных данных
 
@@ -129,6 +137,6 @@ go test -tags=integration -race -count=2 -v ./cmd/migrate
 
 Для проверки нужны `sh`, `curl` и `jq`. Запустите бэкенд, затем выполните `make smoke-health` из корня проекта.
 
-По умолчанию проверяется `http://localhost:8080`. Другой адрес можно передать аргументом (`sh scripts/smoke-health.sh http://localhost:9090`) или через переменную `BASE_URL` (`make smoke-health BASE_URL=http://localhost:9090`). Аргумент имеет приоритет.
+По умолчанию проверяется Go-сервер на хосте по адресу `http://localhost:8080`. Для API в Docker выполните `make smoke-health BASE_URL=http://127.0.0.1:8081`. Адрес можно передать аргументом скрипта (`sh scripts/smoke-health.sh http://127.0.0.1:8081`). Аргумент имеет приоритет над `BASE_URL`.
 
 Оба запроса должны вернуть HTTP 200. Для `/livez` ожидается `{"status":"ok"}`, для `/readyz` — `{"status":"ready"}`. Если обе проверки прошли, код выхода — 0. При ошибке скрипт укажет ручку и причину и завершится с ненулевым кодом.
