@@ -13,9 +13,9 @@ COMPOSE_FILE         := deploy/docker-compose.yml
 help: ## Показать список целей
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-8s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-up: ## Поднять PostgreSQL и Redis для локальной разработки
+up: ## Поднять окружение (docker compose up -d)
 	@test -f $(COMPOSE_FILE) || { echo "missing $(COMPOSE_FILE)"; exit 1; }
-	$(COMPOSE) -f "$(COMPOSE_FILE)" up -d postgres redis
+	$(COMPOSE) -f "$(COMPOSE_FILE)" up -d
 
 down: ## Остановить окружение (docker compose down)
 	@test -f $(COMPOSE_FILE) || { echo "missing $(COMPOSE_FILE)"; exit 1; }
