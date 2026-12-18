@@ -74,10 +74,17 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	if err != nil {
 		return fmt.Errorf("create health checks: %w", err)
 	}
+
+	sessionRepo := postgres2.NewSessionRepository(pool)
+	sessionService := identity.NewSessionService(sessionRepo, nil)
+	authService := identity.NewAuthService(poolRepository, hasher, sessionService)
+
 	router, err := api.NewRouter(api.Dependencies{
 		Health:       h,
 		Logger:       logger,
 		Registration: regService,
+		Login:        authService,
+		Logout:       sessionService,
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

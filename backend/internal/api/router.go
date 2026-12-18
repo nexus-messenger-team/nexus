@@ -16,6 +16,8 @@ var (
 	ErrHealthRequired       = errors.New("api: Health is required")
 	ErrLoggerRequired       = errors.New("api: Logger is required")
 	ErrRegistrationRequired = errors.New("api: Registration is required")
+	ErrLoginRequired        = errors.New("api: Login is required")
+	ErrLogoutRequired       = errors.New("api: Logout is required")
 )
 
 // Dependencies: тут будет все, что нужно роутеру извне
@@ -23,6 +25,8 @@ type Dependencies struct {
 	Health       *health.Health
 	Logger       *slog.Logger
 	Registration Register
+	Login        Login
+	Logout       Logout
 }
 
 // Собирает http роутинг приложения
@@ -40,6 +44,14 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 		return nil, ErrRegistrationRequired
 	}
 
+	if d.Login == nil {
+		return nil, ErrLoginRequired
+	}
+
+	if d.Logout == nil {
+		return nil, ErrLogoutRequired
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.ClientIPFromRemoteAddr, httpx.AccessLog(d.Logger), httpx.Recoverer)
 
@@ -52,6 +64,8 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/me", handleMe) // mock
 		r.Post("/register", handleUserRegistration(d.Registration))
+		r.Post("/login", handleLogin(d.Login))
+		r.Post("/logout", handleLogout(d.Logout))
 	})
 
 	return r, nil

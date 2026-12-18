@@ -35,7 +35,7 @@ type errorResponse struct {
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 
-	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: slog.New(slog.DiscardHandler), Registration: unusedRegistration(t)})
+	r, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: slog.New(slog.DiscardHandler), Registration: unusedRegistration(t), Login: unusedLogin(t), Logout: unusedLogout(t)})
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestRouterErrorAccessLog(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger, Registration: unusedRegistration(t)})
+			router, err := api.NewRouter(api.Dependencies{Health: newTestHealth(t), Logger: logger, Registration: unusedRegistration(t), Login: unusedLogin(t), Logout: unusedLogout(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
