@@ -17,14 +17,30 @@ type Login interface {
 }
 
 type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email    loginString `json:"email"`
+	Password loginString `json:"password"`
 }
 
 type loginResponse struct {
 	AccessToken string    `json:"access_token"`
 	TokenType   string    `json:"token_type"`
 	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+type loginString string
+
+func (s *loginString) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("null is not allowed")
+	}
+
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+
+	*s = loginString(value)
+	return nil
 }
 
 func handleLogin(service Login) http.HandlerFunc {
@@ -34,11 +50,11 @@ func handleLogin(service Login) http.HandlerFunc {
 		// Возможно, стоит задуматься над ограничением и поставить более жесткие границы.
 		// Взял с запасом, для обычного JSON хватит точно.
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-		var req loginRequest
+		var req *loginRequest
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 
-		if err := dec.Decode(&req); err != nil {
+		if err := dec.Decode(&req); err != nil || req == nil {
 			httpx.SetRequestError(r.Context(), "invalid_request", err)
 			httpx.WriteError(r.Context(), w, http.StatusBadRequest, "invalid_request", "invalid request")
 			return
@@ -54,8 +70,8 @@ func handleLogin(service Login) http.HandlerFunc {
 		}
 
 		loginParams := identity.LoginParams{
-			Email:    req.Email,
-			Password: req.Password,
+			Email:    string(req.Email),
+			Password: string(req.Password),
 		}
 
 		session, err := service.Login(r.Context(), loginParams)

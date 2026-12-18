@@ -83,6 +83,7 @@ func TestLoginHTTP(t *testing.T) {
 		status     int
 		code       string
 		calls      int
+		params     *identity.LoginParams
 	}{
 		{
 			name:       "success",
@@ -156,13 +157,132 @@ func TestLoginHTTP(t *testing.T) {
 			code:       "invalid_request",
 			calls:      0,
 		},
+		{
+			name:   "null body",
+			body:   `null`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "null email",
+			body:   `{"email":null,"password":"secret"}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "null password",
+			body:   `{"email":"user@example.test","password":null}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "both null",
+			body:   `{"email":null,"password":null}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "array body",
+			body:   `[]`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "string body",
+			body:   `"login"`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "boolean password",
+			body:   `{"email":"user@example.test","password":true}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "object email",
+			body:   `{"email":{},"password":"secret"}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "array password",
+			body:   `{"email":"user@example.test","password":[]}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:   "null before valid email",
+			body:   `{"email":null,"email":"user@example.test","password":"secret"}`,
+			status: 400,
+			code:   "invalid_request",
+			calls:  0,
+		},
+		{
+			name:       "missing email",
+			body:       `{"password":"secret"}`,
+			serviceErr: identity.ErrInvalidCredentials,
+			status:     401,
+			code:       "unauthenticated",
+			calls:      1,
+			params:     &identity.LoginParams{Password: "secret"},
+		},
+		{
+			name:       "missing password",
+			body:       `{"email":"user@example.test"}`,
+			serviceErr: identity.ErrInvalidCredentials,
+			status:     401,
+			code:       "unauthenticated",
+			calls:      1,
+			params:     &identity.LoginParams{Email: "user@example.test"},
+		},
+		{
+			name:       "empty email",
+			body:       `{"email":"","password":"secret"}`,
+			serviceErr: identity.ErrInvalidCredentials,
+			status:     401,
+			code:       "unauthenticated",
+			calls:      1,
+			params:     &identity.LoginParams{Password: "secret"},
+		},
+		{
+			name:       "empty password",
+			body:       `{"email":"user@example.test","password":""}`,
+			serviceErr: identity.ErrInvalidCredentials,
+			status:     401,
+			code:       "unauthenticated",
+			calls:      1,
+			params:     &identity.LoginParams{Email: "user@example.test"},
+		},
+		{
+			name:       "empty object",
+			body:       `{}`,
+			serviceErr: identity.ErrInvalidCredentials,
+			status:     401,
+			code:       "unauthenticated",
+			calls:      1,
+			params:     &identity.LoginParams{},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			calls := 0
 			service := loginFunc(func(_ context.Context, p identity.LoginParams) (*identity.IssuedSession, error) {
 				calls++
-				if p.Email != " USER@example.test " || p.Password != " secret-password " {
+				wantParams := identity.LoginParams{Email: " USER@example.test ", Password: " secret-password "}
+				if tc.params != nil {
+					wantParams = *tc.params
+				}
+				if p != wantParams {
 					t.Error("login fields changed")
 				}
 				if tc.serviceErr != nil {
