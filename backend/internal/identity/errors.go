@@ -8,4 +8,6 @@ var (
 	ErrUsernameTaken               = errors.New("username is taken")
 	ErrUsernameCandidatesExhausted = errors.New("all username candidates are taken")
 	ErrInvalidRegistration         = errors.New("invalid registration")
+	ErrSessionNotFound             = errors.New("session not found or inactive")
+	ErrSessionStorage              = errors.New("session storage operation failed")
 )
