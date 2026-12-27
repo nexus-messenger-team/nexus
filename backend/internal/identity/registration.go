@@ -7,7 +7,6 @@ import (
 	"net/mail"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/iliaatmazhitov/nexus/internal/password"
 )
@@ -104,14 +103,12 @@ func (s *RegistrationService) RegisterUser(ctx context.Context, p RegisterParams
 		PasswordHash: hashedPass,
 	}
 
-	letters := utf8.RuneCountInString(p.FirstName)
-
-	for count := 1; count <= letters; count++ {
+	for candidate := range usernameCandidates(p.FirstName, p.LastName) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 
-		params.Username = baseUsername(p.FirstName, p.LastName, count)
+		params.Username = candidate
 
 		user, err := s.users.Create(ctx, params)
 		if err == nil {
@@ -123,6 +120,10 @@ func (s *RegistrationService) RegisterUser(ctx context.Context, p RegisterParams
 		}
 
 		return nil, fmt.Errorf("identity: register user: %w", err)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	return nil, ErrUsernameCandidatesExhausted
