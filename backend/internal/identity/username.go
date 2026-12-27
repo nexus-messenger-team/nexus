@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -9,14 +10,28 @@ import (
 
 func chooseUsername(firstName string, lastName string, isTaken map[string]bool) (string, error) {
 	letters := utf8.RuneCountInString(firstName)
-	for i := 1; i <= letters; i++ {
-		res := baseUsername(firstName, lastName, i)
-		if !isTaken[res] {
-			return res, nil
-		}
+	if letters == 0 {
+		return "", ErrUsernameCandidatesExhausted
 	}
 
-	return "", ErrUsernameCandidatesExhausted
+	var fullName string
+	for i := 1; i <= letters; i++ {
+		candidate := baseUsername(firstName, lastName, i)
+		if candidate == fullName {
+			continue
+		}
+		if !isTaken[candidate] {
+			return candidate, nil
+		}
+		fullName = candidate
+	}
+
+	for suffix := 1; ; suffix++ {
+		candidate := fullName + strconv.Itoa(suffix)
+		if !isTaken[candidate] {
+			return candidate, nil
+		}
+	}
 }
 
 func baseUsername(firstName string, lastName string, count int) string {
