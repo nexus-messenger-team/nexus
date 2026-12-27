@@ -27,6 +27,7 @@ func (r *PoolRepository) Create(ctx context.Context, p identity.UserParams) (*id
 	const q = `
         INSERT INTO users (first_name, last_name, email, username, password_hash)
         VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT ON CONSTRAINT users_username_key DO NOTHING
         RETURNING id, created_at`
 
 	user := identity.User{
@@ -39,6 +40,18 @@ func (r *PoolRepository) Create(ctx context.Context, p identity.UserParams) (*id
 
 	err := r.pgxpool.QueryRow(ctx, q, p.FirstName, p.LastName, p.Email, p.Username, p.PasswordHash).Scan(&user.ID, &user.CreatedAt)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			var emailTaken bool
+			const checkEmail = `SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)`
+			if err := r.pgxpool.QueryRow(ctx, checkEmail, p.Email).Scan(&emailTaken); err != nil {
+				return nil, fmt.Errorf("postgres: check user email after username conflict: %w", err)
+			}
+			if emailTaken {
+				return nil, fmt.Errorf("postgres: insert user: %w", identity.ErrEmailTaken)
+			}
+			return nil, fmt.Errorf("postgres: insert user: %w", identity.ErrUsernameTaken)
+		}
+
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) {
 			return nil, fmt.Errorf("postgres: insert user: %w", err)

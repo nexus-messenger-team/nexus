@@ -312,6 +312,19 @@ func TestRegistrationServicePasswordBoundary(t *testing.T) {
 }
 
 func TestRegistrationServiceUsernameConflicts(t *testing.T) {
+	baseCandidates := []string{
+		"m.orlova",
+		"ma.orlova",
+		"mar.orlova",
+		"mari.orlova",
+		"marin.orlova",
+		"marina.orlova",
+	}
+	allCandidates := append([]string(nil), baseCandidates...)
+	for suffix := 1; suffix <= maxUsernameSuffix; suffix++ {
+		allCandidates = append(allCandidates, fmt.Sprintf("marina.orlova%d", suffix))
+	}
+
 	tests := []struct {
 		name       string
 		candidates []string
@@ -322,7 +335,7 @@ func TestRegistrationServiceUsernameConflicts(t *testing.T) {
 			candidates: []string{"m.orlova", "ma.orlova"},
 		},
 		{
-			name: "all candidates taken",
+			name: "retry numeric suffixes",
 			candidates: []string{
 				"m.orlova",
 				"ma.orlova",
@@ -330,8 +343,18 @@ func TestRegistrationServiceUsernameConflicts(t *testing.T) {
 				"mari.orlova",
 				"marin.orlova",
 				"marina.orlova",
+				"marina.orlova1",
+				"marina.orlova2",
 			},
-			exhausted: true,
+		},
+		{
+			name:       "last numeric suffix available",
+			candidates: allCandidates,
+		},
+		{
+			name:       "all candidates taken",
+			candidates: allCandidates,
+			exhausted:  true,
 		},
 	}
 
@@ -455,6 +478,29 @@ func TestRegistrationServiceRepositoryError(t *testing.T) {
 				t.Errorf("Create calls = %d, want 1", createCalls)
 			}
 		})
+	}
+}
+
+func TestRegistrationServiceEmailConflictAfterUsernameConflict(t *testing.T) {
+	var createCalls int
+	hasher := passwordHasherFunc(func(_ string) (string, error) {
+		return "test-hash", nil
+	})
+	users := userCreatorFunc(func(_ context.Context, _ UserParams) (*User, error) {
+		createCalls++
+		if createCalls == 1 {
+			return nil, ErrUsernameTaken
+		}
+		return nil, ErrEmailTaken
+	})
+
+	service := NewRegistrationService(users, hasher)
+	user, err := service.RegisterUser(t.Context(), validRegisterParams())
+	if user != nil || !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("expected email conflict, got user=%v, err=%v", user, err)
+	}
+	if createCalls != 2 {
+		t.Errorf("Create calls = %d, want 2", createCalls)
 	}
 }
 

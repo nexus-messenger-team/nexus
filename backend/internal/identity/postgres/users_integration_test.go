@@ -186,7 +186,7 @@ func TestUsersRepositoryNotFound(t *testing.T) {
 }
 
 func TestUsersRepositoryConflicts(t *testing.T) {
-	for _, field := range []string{"email", "username"} {
+	for _, field := range []string{"email", "username", "email and username"} {
 		t.Run(field, func(t *testing.T) {
 			ctx, repo, _, prefix := newUsersTestRepository(t)
 
@@ -205,6 +205,9 @@ func TestUsersRepositoryConflicts(t *testing.T) {
 			case "username":
 				second.Username = first.Username
 				wantErr = identity.ErrUsernameTaken
+			case "email and username":
+				second.Email = first.Email
+				second.Username = first.Username
 			}
 
 			user, err := repo.Create(ctx, second)

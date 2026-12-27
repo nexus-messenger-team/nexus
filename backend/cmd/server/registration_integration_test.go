@@ -293,6 +293,63 @@ func TestRegistrationWithPostgres(t *testing.T) {
 			t.Error("expected distinct users with successive username candidates")
 		}
 	})
+
+	t.Run("concurrent same name with numeric suffixes", func(t *testing.T) {
+		const workers = 8
+		start := make(chan struct{})
+		results := make(chan *registrationResult, workers)
+		fields := func(index int) map[string]string {
+			return map[string]string{
+				"first_name": "Li",
+				"last_name":  "Smith",
+				"email":      fmt.Sprintf("suffix-%d@example.test", index),
+				"password":   plain,
+			}
+		}
+		for i := 0; i < workers; i++ {
+			go func(index int) {
+				<-start
+				results <- postRegistration(t.Context(), url, fields(index))
+			}(i)
+		}
+		close(start)
+
+		seenUsernames := make(map[string]bool)
+		seenIDs := make(map[string]bool)
+		for i := 0; i < workers; i++ {
+			result := <-results
+			result.require(t, http.StatusCreated, "")
+			if result.ID == "" || seenIDs[result.ID] || seenUsernames[result.Username] {
+				t.Fatalf("duplicate or missing user ID or username: %q, %q", result.ID, result.Username)
+			}
+			seenIDs[result.ID] = true
+			seenUsernames[result.Username] = true
+		}
+		want := []string{
+			"l.smith",
+			"li.smith",
+			"li.smith1",
+			"li.smith2",
+			"li.smith3",
+			"li.smith4",
+			"li.smith5",
+			"li.smith6",
+		}
+		for _, username := range want {
+			if !seenUsernames[username] {
+				t.Errorf("missing username %q", username)
+			}
+		}
+
+		// Повторная регистрация с уже использованным email не создаёт новый аккаунт.
+		postRegistration(t.Context(), url, fields(0)).require(t, http.StatusConflict, "email_taken")
+
+		var count int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM users WHERE first_name = 'Li' AND last_name = 'Smith'`).Scan(&count)
+		if err != nil || count != workers {
+			t.Fatalf("stored users = %d, want %d; err = %v", count, workers, err)
+		}
+	})
 }
 
 type registrationResult struct {
