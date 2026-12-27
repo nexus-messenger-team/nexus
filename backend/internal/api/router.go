@@ -18,6 +18,8 @@ var (
 	ErrRegistrationRequired = errors.New("api: Registration is required")
 	ErrLoginRequired        = errors.New("api: Login is required")
 	ErrLogoutRequired       = errors.New("api: Logout is required")
+	ErrProfileRequired      = errors.New("api: Profile is required")
+	ErrSessionRequired      = errors.New("api: Session is required")
 )
 
 // Dependencies: тут будет все, что нужно роутеру извне
@@ -27,9 +29,13 @@ type Dependencies struct {
 	Registration Register
 	Login        Login
 	Logout       Logout
+	Profile      ProfileGetter
+	Session      SessionResolver
 }
 
 // Собирает http роутинг приложения
+//
+//nolint:gocritic // Зависимости передаются один раз при сборке роутера.
 func NewRouter(d Dependencies) (http.Handler, error) {
 	// TODO: нужно будет вынести эти проверки в отдельную функцию, чтобы тут не было каши (задача для Егора)
 	if d.Health == nil {
@@ -52,6 +58,14 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 		return nil, ErrLogoutRequired
 	}
 
+	if d.Profile == nil {
+		return nil, ErrProfileRequired
+	}
+
+	if d.Session == nil {
+		return nil, ErrSessionRequired
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.ClientIPFromRemoteAddr, httpx.AccessLog(d.Logger), httpx.Recoverer)
 
@@ -62,10 +76,12 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 	r.Get("/readyz", d.Health.Ready)
 
 	r.Route("/api/v1", func(r chi.Router) {
-		r.Get("/me", handleMe) // mock
 		r.Post("/register", handleUserRegistration(d.Registration))
 		r.Post("/login", handleLogin(d.Login))
 		r.Post("/logout", handleLogout(d.Logout))
+
+		r.With(requireSession(d.Session)).
+			Get("/me", handleMe(d.Profile))
 	})
 
 	return r, nil
@@ -79,11 +95,4 @@ func handleNotFound(w http.ResponseWriter, r *http.Request) {
 func handleMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
 	httpx.SetRequestError(r.Context(), "method_not_allowed", nil)
 	httpx.WriteError(r.Context(), w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-}
-
-// mock func
-func handleMe(w http.ResponseWriter, r *http.Request) {
-	httpx.SetRequestError(r.Context(), "unauthenticated", nil)
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	httpx.WriteError(r.Context(), w, http.StatusUnauthorized, "unauthenticated", "missing or invalid token")
 }

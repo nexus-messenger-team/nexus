@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"testing"
 	"time"
 
@@ -24,12 +25,15 @@ import (
 )
 
 func TestRegistrationWithPostgres(t *testing.T) {
-	container := postgresDocker(t, "run", "--detach",
-		"--publish", "127.0.0.1::5432",
-		"--env", "POSTGRES_PASSWORD=nexus-test", "postgres:16-alpine")
-	t.Cleanup(func() { postgresDocker(t, "rm", "--force", "--volumes", container) })
-	address := postgresDocker(t, "port", container, "5432/tcp")
-	dsn := "postgres://postgres:nexus-test@" + address + "/postgres?sslmode=disable"
+	dsn := os.Getenv("TEST_HTTP_DATABASE_URL")
+	if dsn == "" {
+		container := postgresDocker(t, "run", "--detach",
+			"--publish", "127.0.0.1::5432",
+			"--env", "POSTGRES_PASSWORD=nexus-test", "postgres:16-alpine")
+		t.Cleanup(func() { postgresDocker(t, "rm", "--force", "--volumes", container) })
+		address := postgresDocker(t, "port", container, "5432/tcp")
+		dsn = "postgres://postgres:nexus-test@" + address + "/postgres?sslmode=disable"
+	}
 
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -37,6 +41,13 @@ func TestRegistrationWithPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	waitForPostgresCondition(t, "PostgreSQL to accept connections", db.PingContext)
+	var existingTables int
+	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'").Scan(&existingTables); err != nil {
+		t.Fatal("check test database schema:", err)
+	}
+	if existingTables != 0 {
+		t.Fatal("HTTP integration requires an empty dedicated database")
+	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.Files)
 	if err != nil {
 		t.Fatal("create migration provider:", err)
@@ -113,9 +124,15 @@ func TestRegistrationWithPostgres(t *testing.T) {
 			require(t, http.StatusConflict, "email_taken")
 	})
 
-	t.Run("login logout lifecycle", func(t *testing.T) {
-		postRegistration(t.Context(), url, payload("Иванова", "auth@example.test")).require(t, http.StatusCreated, "")
-		request := func(path string, body map[string]string, token string, want int) []byte {
+	t.Run("login profile logout lifecycle", func(t *testing.T) {
+		accountA := postRegistration(t.Context(), url, payload("Иванова", "auth@example.test"))
+		accountA.require(t, http.StatusCreated, "")
+		accountB := postRegistration(t.Context(), url, payload("Кузнецова", "other-auth@example.test"))
+		accountB.require(t, http.StatusCreated, "")
+		if accountA.ID == "" || accountB.ID == "" || accountA.ID == accountB.ID {
+			t.Fatal("expected two distinct users")
+		}
+		request := func(method, path string, body map[string]string, token string, want int) []byte {
 			t.Helper()
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
@@ -127,7 +144,7 @@ func TestRegistrationWithPostgres(t *testing.T) {
 				}
 				reader = bytes.NewReader(data)
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/v1/"+path, reader)
+			req, err := http.NewRequestWithContext(ctx, method, baseURL+"/api/v1/"+path, reader)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,16 +169,33 @@ func TestRegistrationWithPostgres(t *testing.T) {
 			if want == http.StatusNoContent && len(data) != 0 {
 				t.Error("logout returned a body")
 			}
+			if method == http.MethodGet && want == http.StatusUnauthorized {
+				if resp.Header.Get("WWW-Authenticate") != "Bearer" {
+					t.Error("missing Bearer challenge")
+				}
+				var failure struct {
+					Error struct {
+						Code    string
+						Message string
+					}
+				}
+				if err := json.Unmarshal(data, &failure); err != nil {
+					t.Fatal(err)
+				}
+				if failure.Error.Code != "unauthenticated" || failure.Error.Message != "missing or invalid token" {
+					t.Error("unexpected profile authentication error")
+				}
+			}
 			return data
 		}
-		wrong := request("login", map[string]string{"email": "auth@example.test", "password": "wrong"}, "", 401)
-		unknown := request("login", map[string]string{"email": "absent@example.test", "password": "wrong"}, "", 401)
+		wrong := request(http.MethodPost, "login", map[string]string{"email": "auth@example.test", "password": "wrong"}, "", 401)
+		unknown := request(http.MethodPost, "login", map[string]string{"email": "absent@example.test", "password": "wrong"}, "", 401)
 		if !bytes.Equal(wrong, unknown) {
 			t.Error("credential failures differ")
 		}
-		login := func() string {
+		login := func(email string) string {
 			t.Helper()
-			data := request("login", map[string]string{"email": " AUTH@EXAMPLE.TEST ", "password": plain}, "", 200)
+			data := request(http.MethodPost, "login", map[string]string{"email": email, "password": plain}, "", 200)
 			var issued struct {
 				Token     string    `json:"access_token"`
 				Type      string    `json:"token_type"`
@@ -175,12 +209,40 @@ func TestRegistrationWithPostgres(t *testing.T) {
 			}
 			return issued.Token
 		}
-		first, second := login(), login()
-		if first == second {
+		first, second := login(" AUTH@EXAMPLE.TEST "), login("auth@example.test")
+		other := login(accountB.Email)
+		if first == second || first == other || second == other {
 			t.Fatal("sessions share token")
 		}
-		request("logout", nil, first, 204)
-		request("logout", nil, first, 401)
+		assertProfile := func(token, path string, account *registrationResult) {
+			t.Helper()
+			data := request(http.MethodGet, path, nil, token, http.StatusOK)
+			var profile map[string]string
+			if err := json.Unmarshal(data, &profile); err != nil {
+				t.Fatal(err)
+			}
+			if len(profile) != 5 || profile["id"] != account.ID ||
+				profile["first_name"] != account.FirstName || profile["last_name"] != account.LastName ||
+				profile["email"] != account.Email || profile["username"] != account.Username {
+				t.Error("profile does not match the session owner")
+			}
+		}
+		unauthenticated := request(http.MethodGet, "me", nil, "", http.StatusUnauthorized)
+		invalid := request(http.MethodGet, "me", nil, "invalid-token", http.StatusUnauthorized)
+		if !bytes.Equal(unauthenticated, invalid) {
+			t.Error("invalid token and missing token responses differ")
+		}
+		assertProfile(first, "me?user_id="+accountB.ID, accountA)
+		assertProfile(second, "me", accountA)
+		assertProfile(other, "me?user_id="+accountA.ID, accountB)
+		request(http.MethodPost, "logout", nil, first, 204)
+		request(http.MethodPost, "logout", nil, first, 401)
+		revoked := request(http.MethodGet, "me", nil, first, http.StatusUnauthorized)
+		if !bytes.Equal(unauthenticated, revoked) {
+			t.Error("revoked session response differs")
+		}
+		assertProfile(second, "me", accountA)
+		assertProfile(other, "me", accountB)
 		hash := sha256.Sum256([]byte(second))
 		queryCtx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
@@ -191,7 +253,12 @@ func TestRegistrationWithPostgres(t *testing.T) {
 		if _, err := db.ExecContext(queryCtx, "UPDATE sessions SET expires_at=now()-interval '1 second' WHERE token_hash=$1", hash[:]); err != nil {
 			t.Fatal(err)
 		}
-		request("logout", nil, second, 401)
+		expired := request(http.MethodGet, "me", nil, second, http.StatusUnauthorized)
+		if !bytes.Equal(unauthenticated, expired) {
+			t.Error("expired session response differs")
+		}
+		request(http.MethodPost, "logout", nil, second, 401)
+		assertProfile(other, "me", accountB)
 	})
 
 	t.Run("missing required fields", func(t *testing.T) {
