@@ -72,7 +72,32 @@ func TestChooseUsername(t *testing.T) {
 			},
 			firstName: "Li",
 			lastName:  "Smith",
-			want:      "",
+			want:      "li.smith1",
+		},
+		{
+			users: map[string]bool{
+				"i.atmazhitov":  true,
+				"il.atmazhitov": true,
+			},
+			firstName: "Илья",
+			lastName:  "Атмажитов",
+			want:      "ilia.atmazhitov",
+		},
+		{
+			users: map[string]bool{
+				"i.atmazhitov":     true,
+				"il.atmazhitov":    true,
+				"ilia.atmazhitov":  true,
+				"ilia.atmazhitov1": true,
+				"ilia.atmazhitov3": true,
+			},
+			firstName: "Илья",
+			lastName:  "Атмажитов",
+			want:      "ilia.atmazhitov2",
+		},
+		{
+			firstName: "",
+			lastName:  "Smith",
 			errWant:   ErrUsernameCandidatesExhausted,
 		},
 	}
