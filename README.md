@@ -101,6 +101,11 @@ docker compose -f deploy/docker-compose.yml down --volumes
 - `TEST_DATABASE_URL` — база для интеграционных тестов репозиториев.
 - `TEST_MIGRATIONS_DATABASE_URL` — отдельная база для проверки
   применения и отката миграций. Начальная версия Goose должна быть `0`.
+- `TEST_HTTP_DATABASE_URL` — необязательная отдельная пустая база для
+  `TestRegistrationWithPostgres`. Если переменная задана, тест использует
+  существующий PostgreSQL, самостоятельно применяет миграции и оставляет
+  тестовые данные в этой базе. Без переменной тест создаёт контейнер PostgreSQL.
+  Не указывайте здесь базу приложения или другие тестовые базы.
 
 Эти переменные должны указывать на разные базы. Тест миграций выполняет
 откат до версии `0`; не направляйте его на базу приложения или базу
@@ -111,6 +116,16 @@ docker compose -f deploy/docker-compose.yml down --volumes
 ```bash
 go test -tags=integration -race -count=2 -v ./cmd/migrate
 ```
+
+Для проверки регистрации, входа, профиля и выхода через HTTP можно
+указать DSN отдельной пустой базы в `TEST_HTTP_DATABASE_URL` и выполнить
+из каталога `backend`:
+
+```bash
+go test -tags=integration -race -count=1 -v -run '^TestRegistrationWithPostgres$' ./cmd/server
+```
+
+Перед повторным запуском подготовьте новую пустую базу.
 
 В CI отдельная база миграций создаётся автоматически.
 
