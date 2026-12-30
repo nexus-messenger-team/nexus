@@ -96,7 +96,7 @@ docker compose -f deploy/docker-compose.yml down --volumes
 
 При загруженном `DATABASE_URL` используйте `make migrate-up` и `make migrate-status`. `make migrate-down` отменяет последнюю миграцию; запускайте его только на тестовой базе.
 
-Для тестов используются две разные базы:
+Для репозиториев и миграций нужны две отдельные базы. Для HTTP-тестов можно указать третью.
 
 - `TEST_DATABASE_URL` — база для интеграционных тестов репозиториев.
 - `TEST_MIGRATIONS_DATABASE_URL` — отдельная база для проверки
@@ -117,7 +117,7 @@ docker compose -f deploy/docker-compose.yml down --volumes
 go test -tags=integration -race -count=2 -v ./cmd/migrate
 ```
 
-Для проверки регистрации, входа, профиля и выхода через HTTP можно
+Для проверки регистрации, входа, профиля, личных чатов и выхода через HTTP можно
 указать DSN отдельной пустой базы в `TEST_HTTP_DATABASE_URL` и выполнить
 из каталога `backend`:
 
@@ -125,7 +125,13 @@ go test -tags=integration -race -count=2 -v ./cmd/migrate
 go test -tags=integration -race -count=1 -v -run '^TestRegistrationWithPostgres$' ./cmd/server
 ```
 
-Перед повторным запуском подготовьте новую пустую базу.
+Только сценарий [личных чатов](docs/api-mvp.md) можно запустить отдельно. Он проверяет одновременное и повторное создание чата, профили обоих участников, изоляцию третьего пользователя и ошибки API.
+
+```bash
+go test -tags=integration -race -count=1 -v -run '^TestRegistrationWithPostgres$/^direct_chats$' ./cmd/server
+```
+
+Если задана `TEST_HTTP_DATABASE_URL`, перед повторным запуском подготовьте новую пустую базу.
 
 В CI отдельная база миграций создаётся автоматически.
 

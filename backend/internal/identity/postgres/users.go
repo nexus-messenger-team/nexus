@@ -108,3 +108,45 @@ func (r *PoolRepository) FindByEmail(ctx context.Context, email string) (*identi
 
 	return &user, nil
 }
+
+func (r *PoolRepository) FindProfilesByIDs(ctx context.Context, ids []uint64) ([]identity.Profile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	if len(ids) == 0 {
+		return []identity.Profile{}, nil
+	}
+
+	const q = `
+        SELECT id, first_name, last_name, email, username
+        FROM users
+        WHERE id = ANY($1::bigint[])`
+
+	rows, err := r.pgxpool.Query(ctx, q, ids)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: find profiles by ids: %w", err)
+	}
+	defer rows.Close()
+
+	profiles := make([]identity.Profile, 0, len(ids))
+	for rows.Next() {
+		var profile identity.Profile
+		err := rows.Scan(
+			&profile.ID,
+			&profile.FirstName,
+			&profile.LastName,
+			&profile.Email,
+			&profile.Username,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("postgres: scan profile: %w", err)
+		}
+		profiles = append(profiles, profile)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: iterate profiles: %w", err)
+	}
+
+	return profiles, nil
+}

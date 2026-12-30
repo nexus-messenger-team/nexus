@@ -43,7 +43,7 @@ func unusedLogout(t *testing.T) logoutFunc {
 	}
 }
 
-func TestNewRouterRequiresAuth(t *testing.T) {
+func TestNewRouterRequiresServices(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		want error
@@ -64,17 +64,13 @@ func TestNewRouterRequiresAuth(t *testing.T) {
 			name: "session",
 			want: api.ErrSessionRequired,
 		},
+		{
+			name: "chats",
+			want: api.ErrChatsRequired,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       slog.New(slog.DiscardHandler),
-				Registration: unusedRegistration(t),
-				Login:        unusedLogin(t),
-				Logout:       unusedLogout(t),
-				Profile:      unusedProfile(t),
-				Session:      unusedSession(t),
-			}
+			d := newTestDependencies(t)
 			switch tc.name {
 			case "login":
 				d.Login = nil
@@ -84,6 +80,8 @@ func TestNewRouterRequiresAuth(t *testing.T) {
 				d.Profile = nil
 			case "session":
 				d.Session = nil
+			case "chats":
+				d.Chats = nil
 			}
 			h, err := api.NewRouter(d)
 			if h != nil || !errors.Is(err, tc.want) {
@@ -311,15 +309,10 @@ func TestLoginHTTP(t *testing.T) {
 				}
 				return &identity.IssuedSession{Token: token, ExpiresAt: expiry}, nil
 			})
-			router, err := api.NewRouter(api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       slog.New(slog.NewJSONHandler(&logs, nil)),
-				Registration: unusedRegistration(t),
-				Login:        service,
-				Logout:       unusedLogout(t),
-				Profile:      unusedProfile(t),
-				Session:      unusedSession(t),
-			})
+			d := newTestDependencies(t)
+			d.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			d.Login = service
+			router, err := api.NewRouter(d)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -469,15 +462,10 @@ func TestLogoutHTTP(t *testing.T) {
 				}
 				return tc.err
 			})
-			router, err := api.NewRouter(api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       slog.New(slog.NewJSONHandler(&logs, nil)),
-				Registration: unusedRegistration(t),
-				Login:        unusedLogin(t),
-				Logout:       service,
-				Profile:      unusedProfile(t),
-				Session:      unusedSession(t),
-			})
+			d := newTestDependencies(t)
+			d.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			d.Logout = service
+			router, err := api.NewRouter(d)
 			if err != nil {
 				t.Fatal(err)
 			}

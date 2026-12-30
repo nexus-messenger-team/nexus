@@ -161,6 +161,43 @@ func TestUsersRepositoryCreateAndFind(t *testing.T) {
 	}
 }
 
+func TestUsersRepositoryFindProfilesByIDs(t *testing.T) {
+	ctx, repo, _, prefix := newUsersTestRepository(t)
+	want := make(map[uint64]identity.Profile)
+	var ids []uint64
+	for _, suffix := range []string{"a", "b", "unrelated"} {
+		user, err := repo.Create(ctx, usersTestParams(prefix, suffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if suffix == "unrelated" {
+			continue
+		}
+		ids = append(ids, user.ID)
+		want[user.ID] = identity.Profile{
+			ID:        user.ID,
+			FirstName: user.FirstName,
+			LastName:  user.LastName,
+			Email:     user.Email,
+			Username:  user.Username,
+		}
+	}
+
+	got, err := repo.FindProfilesByIDs(ctx, []uint64{ids[1], 0, ids[0], ids[1]})
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("profiles=%v, err=%v", got, err)
+	}
+	for _, profile := range got {
+		if expected, ok := want[profile.ID]; !ok || profile != expected {
+			t.Fatalf("unexpected or repeated profile: %+v", profile)
+		}
+		delete(want, profile.ID)
+	}
+	if empty, err := repo.FindProfilesByIDs(ctx, nil); err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty lookup: profiles=%#v, err=%v", empty, err)
+	}
+}
+
 func TestUsersRepositoryNotFound(t *testing.T) {
 	ctx, repo, _, prefix := newUsersTestRepository(t)
 

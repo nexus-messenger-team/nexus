@@ -120,6 +120,51 @@ func TestDirectChatCreateAndList(t *testing.T) {
 	}
 }
 
+func TestDirectChatsOrderedByActivity(t *testing.T) {
+	ctx, repo, pool, users := newChatTestRepository(t)
+	a, b, c := users[0], users[1], users[2]
+	ab, _, err := repo.GetOrCreateDirect(ctx, a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac, _, err := repo.GetOrCreateDirect(ctx, a, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac.CreatedAt = ab.CreatedAt.Add(2 * time.Minute)
+	if _, err := pool.Exec(ctx, "UPDATE chats SET created_at = $1 WHERE id = $2", ac.CreatedAt, ac.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	assertOrder := func(first, second *messaging.Chat) {
+		t.Helper()
+		got, err := repo.ListByUser(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0] != *first || got[1] != *second {
+			t.Fatalf("got %+v, want %+v followed by %+v", got, *first, *second)
+		}
+	}
+	send := func(chatID, senderID uint64, at time.Time) {
+		t.Helper()
+		_, err := pool.Exec(ctx, `
+			INSERT INTO messages (chat_id, sender_id, text, created_at)
+			VALUES ($1, $2, 'test', $3)`, chatID, senderID, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	send(ab.ID, a, ab.CreatedAt.Add(time.Minute))
+	assertOrder(ac, ab) // Пустой чат создан позже сообщения.
+	last := ac.CreatedAt.Add(time.Minute)
+	send(ab.ID, b, last)
+	assertOrder(ab, ac) // Учитываем последнее сообщение, сохраняя created_at чата.
+	send(ac.ID, c, last)
+	assertOrder(ac, ab) // При равной активности первым идёт больший ID.
+}
+
 func TestDirectChatConcurrentCreation(t *testing.T) {
 	ctx, repo, pool, users := newChatTestRepository(t)
 	a, b := users[0], users[1]

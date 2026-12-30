@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,6 +53,25 @@ func (r *flowUsers) FindByID(_ context.Context, id uint64) (*identity.User, erro
 		}
 	}
 	return nil, identity.ErrUserNotFound
+}
+
+func (r *flowUsers) FindProfilesByIDs(ctx context.Context, ids []uint64) ([]identity.Profile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	profiles := make([]identity.Profile, 0, len(ids))
+	for _, u := range r.users {
+		if slices.Contains(ids, u.ID) {
+			profiles = append(profiles, identity.Profile{
+				ID:        u.ID,
+				FirstName: u.FirstName,
+				LastName:  u.LastName,
+				Email:     u.Email,
+				Username:  u.Username,
+			})
+		}
+	}
+	return profiles, nil
 }
 
 func (r *flowUsers) FindByEmail(_ context.Context, email string) (*identity.User, error) {
@@ -116,6 +136,7 @@ func TestAuthProfileFlow(t *testing.T) {
 		Logout:       sessionService,
 		Profile:      identity.NewProfileService(users),
 		Session:      sessionService,
+		Chats:        unusedChats{t},
 	})
 	if err != nil {
 		t.Fatal(err)

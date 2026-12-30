@@ -31,13 +31,14 @@ make migrate-up && make run
 curl -i http://localhost:8080/livez
 curl -i http://localhost:8080/readyz
 curl -i http://localhost:8080/api/v1/me
+curl -i http://localhost:8080/api/v1/chats
 ```
 
 | Запрос | Что увидишь | Что это проверяет |
 | --- | --- | --- |
 | GET /livez | 200, статус ok | Процесс отвечает на HTTP |
 | GET /readyz | 200 после старта, 503 при снятой готовности | Можно ли направлять запросы на этот экземпляр |
-| GET /api/v1/me | 401 и заголовок WWW-Authenticate: Bearer | Запрос попал в роутер API. Сейчас здесь заглушка |
+| GET /api/v1/me и GET /api/v1/chats | 401 и заголовок WWW-Authenticate: Bearer | Без токена сервер закрывает доступ к профилю и списку чатов |
 
 Если порт занят, проверь, не остался ли сервер в соседнем терминале. Остановка — Ctrl+C. Если сервер сообщает `connect postgres`, проверь состояние контейнера, пароль и порт в `DATABASE_URL`. Команда `make down` останавливает окружение, сохраняя данные БД.
 

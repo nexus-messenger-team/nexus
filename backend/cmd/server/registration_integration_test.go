@@ -88,6 +88,10 @@ func TestRegistrationWithPostgres(t *testing.T) {
 
 	baseURL := "http://" + listener.Addr().String()
 	waitForReadiness(t, baseURL+"/readyz", http.StatusOK, "")
+	t.Run("direct chats", func(t *testing.T) {
+		testDirectChats(t, baseURL, db)
+	})
+
 	url := baseURL + "/api/v1/register"
 	const plain = " test passphrase "
 	payload := func(lastName, email string) map[string]string {
