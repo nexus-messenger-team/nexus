@@ -83,6 +83,8 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	profileService := identity.NewProfileService(poolRepository)
 	chatRepo := messagingpg.NewChatRepository(pool)
 	chatService := messaging.NewChatService(chatRepo, newPeerAdapter(profileService))
+	messageRepo := messagingpg.NewMessageRepository(pool)
+	messageService := messaging.NewMessageService(messageRepo, chatRepo)
 
 	router, err := api.NewRouter(api.Dependencies{
 		Health:       h,
@@ -93,6 +95,7 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 		Profile:      profileService,
 		Session:      sessionService,
 		Chats:        chatService,
+		Messages:     messageService,
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)
