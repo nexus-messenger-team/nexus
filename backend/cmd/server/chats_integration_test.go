@@ -181,15 +181,20 @@ func testDirectChats(t *testing.T, baseURL string, db *sql.DB) {
 	}
 
 	// Новое сообщение меняет порядок, но не created_at чата.
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO messages (chat_id, sender_id, text, created_at)
-		VALUES ($1, $2, 'test', $3)`, ab.ID, b.ID, ac.CreatedAt.Add(time.Second))
-	if err != nil {
-		t.Fatal(err)
+	const text = "  Привет, Борис!\nКак дела? 🙂  "
+	var first chatMessage
+	request(http.MethodPost, "chats/"+ab.ID+"/messages", tokenA,
+		map[string]string{"text": text}, http.StatusCreated, &first)
+	if first.ID == "" || first.ChatID != ab.ID || first.SenderID != a.ID || first.Text != text || first.CreatedAt.IsZero() {
+		t.Fatal("sent message must preserve text, identify chat and sender, and include an ID and timestamp")
 	}
 	if got := list(tokenA, ""); !slices.Equal(got, []directChat{ab, ac}) {
 		t.Fatalf("expected the chat with the latest message first, got %+v", got)
 	}
+
+	t.Run("messages", func(t *testing.T) {
+		testMessages(t, db, apiURL, &first, ac.ID, messageAccount{a.ID, tokenA}, messageAccount{b.ID, tokenB}, tokenC)
+	})
 }
 
 func chatRequest(ctx context.Context, method, url, token string, body map[string]string, dst any) (int, error) {

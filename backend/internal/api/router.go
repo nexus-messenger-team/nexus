@@ -21,6 +21,7 @@ var (
 	ErrProfileRequired      = errors.New("api: Profile is required")
 	ErrSessionRequired      = errors.New("api: Session is required")
 	ErrChatsRequired        = errors.New("api: Chats is required")
+	ErrMessagesRequired     = errors.New("api: Messages is required")
 )
 
 // Dependencies: тут будет все, что нужно роутеру извне
@@ -33,6 +34,7 @@ type Dependencies struct {
 	Profile      ProfileGetter
 	Session      SessionResolver
 	Chats        ChatService
+	Messages     MessageService
 }
 
 // Собирает http роутинг приложения
@@ -72,6 +74,10 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 		return nil, ErrChatsRequired
 	}
 
+	if d.Messages == nil {
+		return nil, ErrMessagesRequired
+	}
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.ClientIPFromRemoteAddr, httpx.AccessLog(d.Logger), httpx.Recoverer)
 
@@ -91,6 +97,8 @@ func NewRouter(d Dependencies) (http.Handler, error) {
 			r.Get("/me", handleMe(d.Profile))
 			r.Post("/chats", handleCreateChat(d.Chats))
 			r.Get("/chats", handleListChats(d.Chats))
+			r.Post("/chats/{chat_id}/messages", handleSendMessage(d.Messages))
+			r.Get("/chats/{chat_id}/messages", handleListMessages(d.Messages))
 		})
 	})
 

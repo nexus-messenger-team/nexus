@@ -137,6 +137,7 @@ func TestAuthProfileFlow(t *testing.T) {
 		Profile:      identity.NewProfileService(users),
 		Session:      sessionService,
 		Chats:        unusedChats{t},
+		Messages:     unusedMessages{t},
 	})
 	if err != nil {
 		t.Fatal(err)

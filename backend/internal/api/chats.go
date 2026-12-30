@@ -2,9 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -44,9 +42,9 @@ func handleCreateChat(service ChatService) http.HandlerFunc {
 			return
 		}
 
-		body := http.MaxBytesReader(w, r.Body, 16<<10)
-		peerID, ok := decodePeerID(body)
-		if !ok {
+		value, decoded := decodeStringField(w, r, "peer_id", 16<<10)
+		peerID, ok := parseID(value)
+		if !decoded || !ok {
 			httpx.SetRequestError(ctx, "invalid_request", nil)
 			httpx.WriteError(ctx, w, http.StatusBadRequest, "invalid_request", "invalid request")
 			return
@@ -98,31 +96,6 @@ func handleListChats(service ChatService) http.HandlerFunc {
 		}
 		httpx.WriteJSON(ctx, w, http.StatusOK, listChatsResponse{Items: items})
 	}
-}
-
-func decodePeerID(body io.Reader) (uint64, bool) {
-	// У запроса ровно одно поле. Decode в структуру принял бы повторный
-	// peer_id и варианты с другим регистром имени поля.
-	dec := json.NewDecoder(body)
-	if token, err := dec.Token(); err != nil || token != json.Delim('{') {
-		return 0, false
-	}
-	if key, err := dec.Token(); err != nil || key != "peer_id" {
-		return 0, false
-	}
-	var value string
-	if err := dec.Decode(&value); err != nil || value == "" || value[0] == '0' {
-		return 0, false
-	}
-	if token, err := dec.Token(); err != nil || token != json.Delim('}') {
-		return 0, false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return 0, false
-	}
-
-	id, err := strconv.ParseUint(value, 10, 63)
-	return id, err == nil
 }
 
 func toChatResponse(chat *messaging.DirectChat) chatResponse {

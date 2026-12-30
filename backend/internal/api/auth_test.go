@@ -68,6 +68,10 @@ func TestNewRouterRequiresServices(t *testing.T) {
 			name: "chats",
 			want: api.ErrChatsRequired,
 		},
+		{
+			name: "messages",
+			want: api.ErrMessagesRequired,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTestDependencies(t)
@@ -82,6 +86,8 @@ func TestNewRouterRequiresServices(t *testing.T) {
 				d.Session = nil
 			case "chats":
 				d.Chats = nil
+			case "messages":
+				d.Messages = nil
 			}
 			h, err := api.NewRouter(d)
 			if h != nil || !errors.Is(err, tc.want) {

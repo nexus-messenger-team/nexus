@@ -28,6 +28,18 @@ func (s unusedChats) ListChats(context.Context, uint64) ([]messaging.DirectChat,
 	return nil, errors.New("unexpected ListChats")
 }
 
+type unusedMessages struct{ t *testing.T }
+
+func (s unusedMessages) SendMessage(context.Context, uint64, uint64, string) (*messaging.Message, error) {
+	s.t.Error("unexpected SendMessage")
+	return nil, errors.New("unexpected SendMessage")
+}
+
+func (s unusedMessages) ListMessages(context.Context, uint64, uint64, *string, int) (*messaging.MessagePage, error) {
+	s.t.Error("unexpected ListMessages")
+	return nil, errors.New("unexpected ListMessages")
+}
+
 func newTestDependencies(t *testing.T) api.Dependencies {
 	t.Helper()
 	return api.Dependencies{
@@ -39,6 +51,7 @@ func newTestDependencies(t *testing.T) api.Dependencies {
 		Profile:      unusedProfile(t),
 		Session:      unusedSession(t),
 		Chats:        unusedChats{t},
+		Messages:     unusedMessages{t},
 	}
 }
 

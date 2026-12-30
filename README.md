@@ -117,7 +117,7 @@ docker compose -f deploy/docker-compose.yml down --volumes
 go test -tags=integration -race -count=2 -v ./cmd/migrate
 ```
 
-Для проверки регистрации, входа, профиля, личных чатов и выхода через HTTP можно
+Для проверки регистрации, входа, профиля, личных чатов, сообщений и выхода через HTTP можно
 указать DSN отдельной пустой базы в `TEST_HTTP_DATABASE_URL` и выполнить
 из каталога `backend`:
 
@@ -125,7 +125,7 @@ go test -tags=integration -race -count=2 -v ./cmd/migrate
 go test -tags=integration -race -count=1 -v -run '^TestRegistrationWithPostgres$' ./cmd/server
 ```
 
-Только сценарий [личных чатов](docs/api-mvp.md) можно запустить отдельно. Он проверяет одновременное и повторное создание чата, профили обоих участников, изоляцию третьего пользователя и ошибки API.
+Сценарий [личных чатов и сообщений](docs/api-mvp.md) можно запустить отдельно. Он проверяет открытие общего чата с двух сторон, отправку и чтение сообщений, порядок чатов после отправки и запрет доступа третьему пользователю. Вложенный тест `messages` также проверяет запись в PostgreSQL, конкурентную отправку и чтение нескольких страниц без пропусков и дублей.
 
 ```bash
 go test -tags=integration -race -count=1 -v -run '^TestRegistrationWithPostgres$/^direct_chats$' ./cmd/server
