@@ -2,7 +2,9 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +13,34 @@ import (
 
 	"github.com/iliaatmazhitov/nexus/internal/api"
 	"github.com/iliaatmazhitov/nexus/internal/health"
+	"github.com/iliaatmazhitov/nexus/internal/messaging"
 )
+
+type unusedChats struct{ t *testing.T }
+
+func (s unusedChats) GetOrCreateDirect(context.Context, uint64, uint64) (*messaging.DirectChat, bool, error) {
+	s.t.Error("unexpected GetOrCreateDirect")
+	return nil, false, errors.New("unexpected GetOrCreateDirect")
+}
+
+func (s unusedChats) ListChats(context.Context, uint64) ([]messaging.DirectChat, error) {
+	s.t.Error("unexpected ListChats")
+	return nil, errors.New("unexpected ListChats")
+}
+
+func newTestDependencies(t *testing.T) api.Dependencies {
+	t.Helper()
+	return api.Dependencies{
+		Health:       newTestHealth(t),
+		Logger:       slog.New(slog.DiscardHandler),
+		Registration: unusedRegistration(t),
+		Login:        unusedLogin(t),
+		Logout:       unusedLogout(t),
+		Profile:      unusedProfile(t),
+		Session:      unusedSession(t),
+		Chats:        unusedChats{t},
+	}
+}
 
 func newTestHealth(t *testing.T) *health.Health {
 	t.Helper()
@@ -35,15 +64,8 @@ type errorResponse struct {
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
 
-	r, err := api.NewRouter(api.Dependencies{
-		Health:       newTestHealth(t),
-		Logger:       slog.New(slog.DiscardHandler),
-		Registration: unusedRegistration(t),
-		Login:        unusedLogin(t),
-		Logout:       unusedLogout(t),
-		Profile:      unusedProfile(t),
-		Session:      unusedSession(t),
-	})
+	d := newTestDependencies(t)
+	r, err := api.NewRouter(d)
 	if err != nil {
 		t.Fatalf("NewRouter: %v", err)
 	}
@@ -93,6 +115,13 @@ func TestRouterErrors(t *testing.T) {
 			path:               "/livez/",
 			expectedHTTPStatus: http.StatusNotFound,
 			expectedErrCode:    "not_found",
+		},
+		{
+			name:               "405 unsupported chat operation",
+			method:             http.MethodDelete,
+			path:               "/api/v1/chats",
+			expectedHTTPStatus: http.StatusMethodNotAllowed,
+			expectedErrCode:    "method_not_allowed",
 		},
 		{
 			name:               "405 wrong method right address",
@@ -166,6 +195,24 @@ func TestRouterErrorAccessLog(t *testing.T) {
 			wantLevel: "INFO",
 		},
 		{
+			name:      "chat list requires session",
+			method:    http.MethodGet,
+			target:    "/api/v1/chats?user_id=101",
+			status:    http.StatusUnauthorized,
+			code:      "unauthenticated",
+			wantRoute: "/api/v1/chats",
+			wantLevel: "INFO",
+		},
+		{
+			name:      "chat creation requires session",
+			method:    http.MethodPost,
+			target:    "/api/v1/chats",
+			status:    http.StatusUnauthorized,
+			code:      "unauthenticated",
+			wantRoute: "/api/v1/chats",
+			wantLevel: "INFO",
+		},
+		{
 			name:      "not found",
 			method:    http.MethodGet,
 			target:    "/random?token=query-secret",
@@ -188,15 +235,9 @@ func TestRouterErrorAccessLog(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			router, err := api.NewRouter(api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       logger,
-				Registration: unusedRegistration(t),
-				Login:        unusedLogin(t),
-				Logout:       unusedLogout(t),
-				Profile:      unusedProfile(t),
-				Session:      unusedSession(t),
-			})
+			d := newTestDependencies(t)
+			d.Logger = logger
+			router, err := api.NewRouter(d)
 			if err != nil {
 				t.Fatal(err)
 			}

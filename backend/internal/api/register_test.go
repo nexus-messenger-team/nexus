@@ -86,15 +86,10 @@ func TestRegisterHTTP(t *testing.T) {
 				}, nil
 			})
 			var logs bytes.Buffer
-			r, err := api.NewRouter(api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       slog.New(slog.NewJSONHandler(&logs, nil)),
-				Registration: service,
-				Login:        unusedLogin(t),
-				Logout:       unusedLogout(t),
-				Profile:      unusedProfile(t),
-				Session:      unusedSession(t),
-			})
+			d := newTestDependencies(t)
+			d.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			d.Registration = service
+			r, err := api.NewRouter(d)
 			if err != nil {
 				t.Fatal(err)
 			}

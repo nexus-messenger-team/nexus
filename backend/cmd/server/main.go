@@ -18,6 +18,8 @@ import (
 	"github.com/iliaatmazhitov/nexus/internal/health"
 	"github.com/iliaatmazhitov/nexus/internal/identity"
 	postgres2 "github.com/iliaatmazhitov/nexus/internal/identity/postgres"
+	"github.com/iliaatmazhitov/nexus/internal/messaging"
+	messagingpg "github.com/iliaatmazhitov/nexus/internal/messaging/postgres"
 	"github.com/iliaatmazhitov/nexus/internal/password"
 	"github.com/iliaatmazhitov/nexus/internal/platform/postgres"
 )
@@ -79,6 +81,8 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 	sessionService := identity.NewSessionService(sessionRepo, nil)
 	authService := identity.NewAuthService(poolRepository, hasher, sessionService)
 	profileService := identity.NewProfileService(poolRepository)
+	chatRepo := messagingpg.NewChatRepository(pool)
+	chatService := messaging.NewChatService(chatRepo, newPeerAdapter(profileService))
 
 	router, err := api.NewRouter(api.Dependencies{
 		Health:       h,
@@ -88,6 +92,7 @@ func run(ctx context.Context, listen func(context.Context, string, string) (net.
 		Logout:       sessionService,
 		Profile:      profileService,
 		Session:      sessionService,
+		Chats:        chatService,
 	})
 	if err != nil {
 		return fmt.Errorf("build router: %w", err)

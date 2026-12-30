@@ -2,17 +2,19 @@ package identity
 
 import (
 	"context"
+	"fmt"
 )
 
-type UserByIDFinder interface {
+type ProfileRepository interface {
 	FindByID(ctx context.Context, id uint64) (*User, error)
+	FindProfilesByIDs(ctx context.Context, ids []uint64) ([]Profile, error)
 }
 
 type ProfileService struct {
-	users UserByIDFinder
+	users ProfileRepository
 }
 
-func NewProfileService(users UserByIDFinder) *ProfileService {
+func NewProfileService(users ProfileRepository) *ProfileService {
 	return &ProfileService{
 		users: users,
 	}
@@ -41,4 +43,19 @@ func (s *ProfileService) GetProfile(ctx context.Context, userID uint64) (*Profil
 	}
 
 	return profile, nil
+}
+
+func (s *ProfileService) GetProfiles(ctx context.Context, ids []uint64) ([]Profile, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return []Profile{}, nil
+	}
+
+	profiles, err := s.users.FindProfilesByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("identity: get profiles: %w", err)
+	}
+	return profiles, nil
 }

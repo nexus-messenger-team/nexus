@@ -134,15 +134,11 @@ func TestMeHTTP(t *testing.T) {
 					Username:  "m.orlova",
 				}, nil
 			})
-			router, err := api.NewRouter(api.Dependencies{
-				Health:       newTestHealth(t),
-				Logger:       slog.New(slog.NewJSONHandler(&logs, nil)),
-				Registration: unusedRegistration(t),
-				Login:        unusedLogin(t),
-				Logout:       unusedLogout(t),
-				Profile:      profile,
-				Session:      resolver,
-			})
+			d := newTestDependencies(t)
+			d.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			d.Profile = profile
+			d.Session = resolver
+			router, err := api.NewRouter(d)
 			if err != nil {
 				t.Fatal(err)
 			}

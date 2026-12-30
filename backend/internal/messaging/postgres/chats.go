@@ -76,7 +76,13 @@ func (r *ChatRepository) ListByUser(ctx context.Context, userID uint64) ([]messa
 		FROM chat_members AS m
 		JOIN chats AS c ON c.id = m.chat_id
 		WHERE m.user_id = $1
-		ORDER BY c.created_at DESC, c.id DESC`, userID)
+		ORDER BY COALESCE((
+			SELECT msg.created_at
+			FROM messages AS msg
+			WHERE msg.chat_id = c.id
+			ORDER BY msg.id DESC
+			LIMIT 1
+		), c.created_at) DESC, c.id DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list direct chats: %w", err)
 	}
